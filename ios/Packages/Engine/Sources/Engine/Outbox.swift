@@ -72,10 +72,13 @@ final class Outbox {
     /// (`userTapped`, Lock now) is tried at once, whatever the wait; the app's own waits out a
     /// `Retry-After` or the rate-limit window in the queue.
     func send(_ o: Outgoing, userTapped: Bool) async -> Result {
+        // Post now or queue: decided once, from one reading of the clock, and acted on as decided
+        // (nothing suspends between the decision and the notice taking its place below).
+        let now = clock()
         let behind = !o.lock && items.contains { $0.machine == o.machine }
-        if behind || (!userTapped && clock() < notBefore) {
+        if behind || (!userTapped && now < notBefore) {
             enqueue(o)
-            if behind { wake(max(0, notBefore - clock())) }
+            if behind { wake(max(0, notBefore - now)) }
             return .queued
         }
         // A notice holds its place while it goes: one sent meanwhile for its machine waits behind

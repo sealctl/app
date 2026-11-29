@@ -143,6 +143,44 @@ import SealCore
         #expect(box.items.isEmpty)
     }
 
+    /// Post now or queue is decided once. Here the wait ends exactly as a notice is sent, and any
+    /// later reading of the clock in the same send says the wait is still on: the notice is
+    /// posted once, is not left queued or on its way, and the machine's next notice goes at once.
+    @Test func postNowOrQueueIsDecidedOnceWhenTheWaitMovesDuringSend() async {
+        let s = Script()
+        var reads = 0
+        var flip = false
+        var posts: [String] = []
+        let box = Outbox(file: s.file, now: { s.clock },
+                         post: { o, _ in
+                             posts.append(o.id)
+                             if !s.answers.isEmpty, let e = s.answers.removeFirst() { throw e }
+                         },
+                         live: { s.live.contains($0) }, delivered: { s.delivered.append($0.id) },
+                         wake: { s.wakes.append($0) },
+                         // After the first reading in a flipped send, the wait looks not over yet.
+                         clock: {
+                             guard flip else { return s.clock }
+                             reads += 1
+                             return reads > 1 ? s.clock - 1 : s.clock
+                         },
+                         random: { 0.5 })
+        // Another machine's lock meets maintenance: the wait runs to clock + 60 s.
+        s.answers = [s.maintenance(60)]
+        #expect(await box.send(s.lock("l", "m2"), userTapped: false) == .queued)
+        posts = []
+        // The wait ends now; the send reads the clock once to decide.
+        s.clock += 60_000
+        flip = true
+        #expect(await box.send(s.notice("n1"), userTapped: false) == .sent)
+        flip = false
+        #expect(posts == ["n1"], "posted once")
+        #expect(box.items.map(\.id) == ["l"], "only the other machine's lock waits")
+        // Nothing is left on its way for m1: its next notice goes at once.
+        #expect(await box.send(s.notice("n2"), userTapped: false) == .sent)
+        #expect(posts == ["n1", "n2"])
+    }
+
     @Test func oneLockPerMachineKeepingItsAllowanceAcrossARestart() async {
         let s = Script()
         let g = GrantRecord(machine: "m1", placeId: "p1", at: 5, ends: 9, locked: false)

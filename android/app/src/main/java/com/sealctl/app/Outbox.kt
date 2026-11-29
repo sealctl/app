@@ -90,20 +90,30 @@ internal class Outbox(
      * `Retry-After` or the rate-limit window in the queue.
      */
     suspend fun send(o: Outgoing, userTapped: Boolean): Result {
-        val behind = synchronized(this) {
+        // Post now or queue: decided once, under the lock, and acted on as decided. A failure
+        // elsewhere that moves the wait meanwhile does not change it.
+        val wakeIn: Long? = synchronized(this) {
+            val now = clock()
             val behind = !o.lock && items.any { it.machine == o.machine }
-            // A notice holds its place while it goes: one sent meanwhile for its machine waits
-            // behind it, and if it fails it is sent again first.
-            if (!behind && !o.lock && (userTapped || clock() >= notBefore)) {
-                items += o
-                inFlight += o.id
-                save()
+            when {
+                behind || (!userTapped && now < notBefore) -> {
+                    enqueue(o)
+                    if (behind) maxOf(0, notBefore - now) else -1
+                }
+                else -> {
+                    // A notice holds its place while it goes: one sent meanwhile for its machine
+                    // waits behind it, and if it fails it is sent again first.
+                    if (!o.lock) {
+                        items += o
+                        inFlight += o.id
+                        save()
+                    }
+                    null
+                }
             }
-            behind
         }
-        if (behind || (!userTapped && clock() < notBefore)) {
-            enqueue(o)
-            if (behind) wake(maxOf(0, notBefore - clock()))
+        if (wakeIn != null) {
+            if (wakeIn >= 0) wake(wakeIn)
             return Result.QUEUED
         }
         return try {

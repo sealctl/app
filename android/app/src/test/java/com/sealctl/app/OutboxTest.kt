@@ -160,6 +160,40 @@ class OutboxTest {
         assertTrue(box.pending().isEmpty())
     }
 
+    /**
+     * Post now or queue is decided once. Here the wait ends exactly as a notice is sent, and any
+     * later reading of the clock in the same send says the wait is still on (as a failure
+     * elsewhere moving the wait would): the notice is posted once, is not left queued or on its
+     * way, and the machine's next notice goes at once.
+     */
+    @Test
+    fun postNowOrQueueIsDecidedOnceWhenTheWaitMovesDuringSend() = runTest {
+        var reads = 0
+        var flip = false
+        val posts = mutableListOf<String>()
+        val box = Outbox(
+            file = File(dir, "outbox.json"), now = { clock },
+            post = { o, _ -> posts += o.id; answers.removeFirstOrNull()?.let { throw it } },
+            live = { it in live }, delivered = { delivered += it.id }, wake = { wakes += it },
+            // After the first reading in a flipped send, the wait looks not over yet.
+            clock = { if (flip && reads++ >= 1) clock - 1 else clock }, random = { 0.5 },
+        )
+        // Another machine's lock meets maintenance: the wait runs to clock + 60 s.
+        answers += maintenance(60)
+        assertEquals(Outbox.Result.QUEUED, box.send(lock("l", "m2"), userTapped = false))
+        posts.clear()
+        // The wait ends now; the send reads the clock once to decide.
+        clock += 60_000
+        flip = true
+        assertEquals(Outbox.Result.SENT, box.send(notice("n1"), userTapped = false))
+        flip = false
+        assertEquals("posted once", listOf("n1"), posts)
+        assertEquals("only the other machine's lock waits", listOf("l"), box.pending().map { it.id })
+        // Nothing is left on its way for m1: its next notice goes at once.
+        assertEquals(Outbox.Result.SENT, box.send(notice("n2"), userTapped = false))
+        assertEquals(listOf("n1", "n2"), posts)
+    }
+
     @Test
     fun oneLockPerMachineKeepingItsAllowance() = runTest {
         val box = outbox()

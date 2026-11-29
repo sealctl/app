@@ -1,7 +1,7 @@
 [versions]
-agp = "9.5.2"
+agp = "9.5.3"
 kotlin = "2.4.21"
-composeBom = "2026.08.00"
+composeBom = "2026.11.01"
 activityCompose = "1.13.0"
 navigationCompose = "2.10.2"
 lifecycle = "2.10.0"
@@ -18,7 +18,7 @@ camerax = "1.7.0"
 zxingCpp = "3.1.1"
 jna = "5.19.1"
 junit = "4.13.2"
-robolectric = "4.18"
+robolectric = "4.18.1"
 # The Android 16 (API 36) jar Robolectric 4.18 runs the JVM tests on.
 robolectricAndroidAll = "16-robolectric-13921718-2-i7"
 

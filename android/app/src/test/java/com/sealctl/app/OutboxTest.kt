@@ -120,31 +120,44 @@ class OutboxTest {
         assertEquals(Outbox.Result.SENT, box.send(notice("n3", "m2"), userTapped = false))
     }
 
-    /** A notice sent while the one before it for the same machine is on its way waits behind it, also when that one fails. */
+    /**
+     * The first notice's post is held open (gated), a second notice for the same machine is
+     * sent meanwhile, then the first post fails: the second waits behind the first the whole
+     * time, and both are delivered in order, first then second.
+     */
     @Test
-    fun aNoticeSentWhileAnotherIsOnItsWayKeepsTheOrder() = runTest {
+    fun firstNoticePostHeldOpenThenFailedSecondWaitsAndBothGoInOrder() = runTest {
         val gate = CompletableDeferred<Unit>()
-        var first = true
+        val posts = mutableListOf<String>()
         val box = Outbox(
             file = File(dir, "outbox.json"), now = { clock },
             post = { o, _ ->
-                if (first) { first = false; gate.await(); throw IOException("the response was lost") }
+                posts += o.id
+                // The first try of n1: held open until the gate opens, then it fails.
+                if (posts.size == 1) { gate.await(); throw IOException("the response was lost") }
                 sent += o.id
             },
             live = { it in live }, delivered = { delivered += it.id }, wake = { wakes += it }, clock = { clock }, random = { 0.5 },
         )
+        // 1. n1's post starts and is held open.
         val n1 = async { box.send(notice("n1"), userTapped = false) }
         testScheduler.runCurrent()
+        assertEquals("n1's post is held open", listOf("n1"), posts)
+        // 2. n2 for the same machine is queued behind n1, not posted.
         assertEquals(Outbox.Result.QUEUED, box.send(notice("n2"), userTapped = false))
-        // A flush meanwhile leaves both: n1 is on its way, n2 waits for it.
         box.flush()
-        assertTrue(sent.isEmpty())
+        assertEquals("n2 is not posted while n1 is on its way", listOf("n1"), posts)
+        // 3. n1's post fails: n1 stays first in the queue, n2 behind it.
         gate.complete(Unit)
         assertEquals(Outbox.Result.QUEUED, n1.await())
         assertEquals(listOf("n1", "n2"), box.pending().map { it.id })
+        // 4. After the backoff both are delivered, in order.
         clock += 10_000
         box.flush()
+        assertEquals(listOf("n1", "n1", "n2"), posts)
         assertEquals(listOf("n1", "n2"), sent)
+        assertEquals(listOf("n1", "n2"), delivered)
+        assertTrue(box.pending().isEmpty())
     }
 
     @Test

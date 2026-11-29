@@ -103,16 +103,18 @@ import SealCore
         #expect(await box.send(s.notice("n3", "m2"), userTapped: false) == .sent)
     }
 
-    /// A notice sent while the one before it for the same machine is on its way waits behind it,
-    /// also when that one fails.
-    @Test func aNoticeSentWhileAnotherIsOnItsWayKeepsTheOrder() async {
+    /// The first notice's post is held open (gated), a second notice for the same machine is sent
+    /// meanwhile, then the first post fails: the second waits behind the first the whole time, and
+    /// both are delivered in order, first then second.
+    @Test func firstNoticePostHeldOpenThenFailedSecondWaitsAndBothGoInOrder() async {
         let s = Script()
         var gate: CheckedContinuation<Void, Never>?
-        var first = true
+        var posts: [String] = []
         let box = Outbox(file: s.file, now: { s.clock },
                          post: { o, _ in
-                             if first {
-                                 first = false
+                             posts.append(o.id)
+                             // The first try of n1: held open until the gate opens, then it fails.
+                             if posts.count == 1 {
                                  await withCheckedContinuation { gate = $0 }
                                  throw RelayError.transport("the response was lost")
                              }
@@ -120,18 +122,25 @@ import SealCore
                          },
                          live: { s.live.contains($0) }, delivered: { s.delivered.append($0.id) },
                          wake: { s.wakes.append($0) }, clock: { s.clock }, random: { 0.5 })
+        // 1. n1's post starts and is held open.
         let n1 = Task { await box.send(s.notice("n1"), userTapped: false) }
         while gate == nil { await Task.yield() }
+        #expect(posts == ["n1"], "n1's post is held open")
+        // 2. n2 for the same machine is queued behind n1, not posted.
         #expect(await box.send(s.notice("n2"), userTapped: false) == .queued)
-        // A flush meanwhile leaves both: n1 is on its way, n2 waits for it.
         await box.flush()
-        #expect(s.sent.isEmpty)
+        #expect(posts == ["n1"], "n2 is not posted while n1 is on its way")
+        // 3. n1's post fails: n1 stays first in the queue, n2 behind it.
         gate?.resume()
         #expect(await n1.value == .queued)
         #expect(box.items.map(\.id) == ["n1", "n2"])
+        // 4. After the backoff both are delivered, in order.
         s.clock += 10_000
         await box.flush()
+        #expect(posts == ["n1", "n1", "n2"])
         #expect(s.sent == ["n1", "n2"])
+        #expect(s.delivered == ["n1", "n2"])
+        #expect(box.items.isEmpty)
     }
 
     @Test func oneLockPerMachineKeepingItsAllowanceAcrossARestart() async {

@@ -135,7 +135,7 @@ object Texts {
         return when (w.verdict.kind) {
             RequestKind.OPEN -> if (w.verdict.agentFirstUse && agent != null) "First use of this key by $agent in $repo. Allow is remembered." else null
             RequestKind.AGENT -> "First use of this key by $agent in $repo. Allow is remembered; remove it in Answers."
-            RequestKind.OWN -> "This key asks every time. It stays in memory only until the command exits."
+            RequestKind.OWN -> "This key asks every time. Allow once: only for this command. Allow for this session: until this machine locks."
             RequestKind.KEYS -> if (ctx?.command?.startsWith("sealctl seal") == true) "sealctl seal of a new object on this machine." else null
             else -> null
         }

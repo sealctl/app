@@ -26,7 +26,7 @@ final class ApprovalTests: SealctlTestCase {
         job = Harness.machine("m1", ["request", "--kind", "own", "--subject", "secret:DEPLOY_TOKEN", "--new-key", "secret:own-1",
                                      "--cmd", "./deploy.sh"])
         card("Allow DEPLOY_TOKEN once?")
-        see("This key asks every time. It stays in memory only until the command exits.")
+        see("This key asks every time. Allow once: only for this command. Allow for this session: until this machine locks.")
         tap("Allow once")
         XCTAssertEqual(job.wait(30).0, 0)
 

@@ -26,7 +26,7 @@ public enum Notes {
             cat(relayCategory, []),
             cat(open, [allow("ALLOW_SESSION", "Allow for this session"), allow("ALLOW_ONCE", "Allow once"), deny]),
             cat(agent, [allow("ALLOW_REMEMBER", "Allow"), allow("ALLOW_ONCE", "Allow once"), deny]),
-            cat(own, [allow("ALLOW_ONCE", "Allow once"), deny]),
+            cat(own, [allow("ALLOW_ONCE", "Allow once"), allow("ALLOW_SESSION", "Allow for this session"), deny]),
             cat(keys, [allow("ALLOW_REMEMBER", "Allow"), deny]),
             cat(app, []),
         ]

@@ -121,6 +121,29 @@ class EngineTest {
         assertEquals(out, 0, code)
     }
 
+    /** An own-approval card: "Allow for this session" answers with grant session, "Allow once" with once. */
+    @Test
+    fun anOwnCardAllowsForTheSessionOrOnce() = runBlocking {
+        val (engine, m, _) = pairedEngine(context, relay)
+        for ((option, grant) in listOf(ReplyOption.ALLOW_SESSION to "session", ReplyOption.ALLOW_ONCE to "once")) {
+            val r = m.start("request", "--kind", "own", "--subject", "secret:DEPLOY_TOKEN", "--new-key", "secret:own-$grant",
+                "--cmd", "./deploy.sh", "--ttl", "60")
+            var w: Waiting? = null
+            val end = System.currentTimeMillis() + 30_000
+            while (w == null && System.currentTimeMillis() < end) {
+                engine.catchUp()
+                w = engine.waiting.value.firstOrNull { !it.expired }
+                if (w == null) Thread.sleep(100)
+            }
+            checkNotNull(w) { "no request: ${r.output}" }
+            assertEquals(listOf(ReplyOption.ALLOW_ONCE, ReplyOption.ALLOW_SESSION, ReplyOption.DENY), w.verdict.options)
+            assertTrue(engine.answer(w.relay.id, option))
+            val (code, out) = r.finish()
+            assertEquals(out, 0, code)
+            assertTrue(out, out.contains("grant=$grant"))
+        }
+    }
+
     /**
      * Leaving the place while the relay is in maintenance: the lock for the machine allowed there
      * is kept and sent after Retry-After, and its allowance is recorded as locked once it went.

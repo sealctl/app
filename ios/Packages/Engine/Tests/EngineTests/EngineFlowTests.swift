@@ -73,13 +73,23 @@ struct EngineFlowTests {
         w = try await waitForCard(engine, 1, r)
         #expect(Texts.title(Texts.facts(w, machineName: "x")) == "Allow DEPLOY_TOKEN once?")
         // Only the options the request offers answer it.
-        #expect(w.verdict.options == [.allowOnce, .deny])
-        #expect(!(await engine.answer(w.id, .allowSession)))
+        #expect(w.verdict.options == [.allowOnce, .allowSession, .deny])
         #expect(!(await engine.answer(w.id, .allow)))
         #expect(engine.waiting.contains { $0.id == w.id && !$0.expired })
         #expect(await engine.answer(w.id, .deny))
         (code, _) = await m.waitAsync(r)
         #expect(code == 2)
+
+        // own: Allow for this session answers with grant session (the machine keeps the key).
+        r = try m.start(["request", "--kind", "own", "--subject", "secret:DEPLOY_TOKEN", "--new-key", "secret:own-2",
+                         "--cmd", "./deploy.sh"])
+        w = try await waitForCard(engine, 1, r)
+        #expect(await engine.answer(w.id, .allowSession))
+        (code, out) = await m.waitAsync(r)
+        #expect(code == 0, "\(out)")
+        #expect(out.contains("grant=session"), "\(out)")
+        #expect(out.contains("KEY secret:own-2"), "\(out)")
+        #expect(engine.toast?.text == "Allowed for this session")
 
         // An agent's first use is remembered; the second use answers by itself.
         let agentArgs = ["request", "--kind", "agent", "--agent", "claude", "--repo-id", "github.com/acme/shop",

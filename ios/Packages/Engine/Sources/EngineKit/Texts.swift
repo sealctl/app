@@ -137,7 +137,7 @@ public enum Texts {
             if w.verdict.agentFirstUse, let agent { return "First use of this key by \(agent) in \(repo ?? ""). Allow is remembered." }
             return nil
         case .agent: return "First use of this key by \(agent ?? "an agent") in \(repo ?? ""). Allow is remembered; remove it in Answers."
-        case .own: return "This key asks every time. It stays in memory only until the command exits."
+        case .own: return "This key asks every time. Allow once: only for this command. Allow for this session: until this machine locks."
         case .keys: return ctx?.command.hasPrefix("sealctl seal") == true ? "sealctl seal of a new object on this machine." : nil
         default: return nil
         }

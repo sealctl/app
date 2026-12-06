@@ -440,7 +440,9 @@ pub fn decide_facts(f: &RequestFacts, ctx: &DecideContext) -> Verdict {
                     v.automatic = Some(Decision::Session { place });
                 }
             }
-            RequestKind::Own => v.options = vec![AllowOnce, Deny],
+            // Allow once stays first: the key's own approval is the reason it asks. Allow for this
+            // session keeps it on the machine until the lock (sealctl 0.7.4; an older CLI uses it once).
+            RequestKind::Own => v.options = vec![AllowOnce, AllowSession, Deny],
             RequestKind::Keys => {
                 v.options = vec![Allow, Deny];
                 if ctx.phone_unlocked && ctx.session_open {
@@ -772,7 +774,11 @@ mod tests {
             (v.asking, v.options.clone()),
             (
                 Asking::OneTap,
-                vec![ReplyOption::AllowOnce, ReplyOption::Deny]
+                vec![
+                    ReplyOption::AllowOnce,
+                    ReplyOption::AllowSession,
+                    ReplyOption::Deny
+                ]
             )
         );
 

@@ -622,7 +622,7 @@ Nothing about the machine, the agent, the key or the sealed request goes through
 | `SEALCTL_REQUEST` | none; tapping opens the app, which fetches the request | Set by the relay; left only when the extension could not open the request |
 | `REQUEST_OPEN` | `ALLOW_SESSION` "Allow for this session"; `ALLOW_ONCE` "Allow once"; `DENY` "Deny" | Allow actions: `.authenticationRequired`. Deny: `.destructive` |
 | `REQUEST_AGENT` | `ALLOW_REMEMBER` "Allow"; `ALLOW_ONCE` "Allow once"; `DENY` "Deny" | Same |
-| `REQUEST_OWN` | `ALLOW_ONCE` "Allow once"; `DENY` "Deny" | Same |
+| `REQUEST_OWN` | `ALLOW_ONCE` "Allow once"; `ALLOW_SESSION` "Allow for this session"; `DENY` "Deny" | Same |
 | `REQUEST_APP` | none; tapping opens the app | Every level 2 and 3 request (9.6), `old_words`, and `delayed` and `cancelled` pushes |
 
 - `.authenticationRequired` makes a locked iPhone ask for Face ID, Touch ID or the passcode before the action runs. The action runs in the background (no `.foreground`). After the unlock the root can be read. The app handles it in `userNotificationCenter(_:didReceive:)` inside `beginBackgroundTask`.
@@ -1004,7 +1004,7 @@ At Desk, this answers by itself.       (muted, only when the phone is inside a t
 | --- | --- | --- |
 | `open` | [Allow for this session] [Allow once] Deny | When the request comes from an agent's first use: "First use of this key by claude in shop. Allow is remembered." |
 | `agent` | [Allow] [Allow once] Deny | "First use of this key by claude in shop. Allow is remembered; remove it in Answers." |
-| `own` | [Allow once] Deny | "This key asks every time. It stays in memory only until the command exits." |
+| `own` | [Allow once] [Allow for this session] Deny | "This key asks every time. Allow once: only for this command. Allow for this session: until this machine locks." Allow for this session keeps the key on the machine until it locks (the CLI from 0.7.4; an older one uses it once). |
 | `keys` | [Allow] Deny | "sealctl seal of a new object on this machine." when the command is `sealctl seal` (taking over an existing object is level 2, 11.23) |
 
 **After an answer**, the sheet closes with a short confirmation for 1.5 seconds: "Allowed for this session", "Allowed once", "Remembered for claude in shop", "Denied". Success haptic on Allow.

@@ -8,6 +8,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ### Added
 
+- An own-approval card (a key that asks every time, such as the SSH key that signs commits)
+  also offers "Allow for this session": sealctl 0.7.4 keeps that key until the machine locks,
+  for the same agent. "Allow once" stays first and asks again next time.
 - Machines: after a lock (leaving a trusted place, Lock, Lock all) the machine's row says
   "Locking…" until the machine reports it locked, or "Locked" once the relay has held the lock
   for a minute with no report. A report the machine sent before it got the lock no longer shows

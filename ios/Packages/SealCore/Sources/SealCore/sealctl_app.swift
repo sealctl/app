@@ -4659,6 +4659,11 @@ public struct SessionStatus: Equatable, Hashable {
      * The status `seq`.
      */
     public var seq: UInt64
+    /**
+     * The status's own time `t`, by the machine's clock, Unix ms (0 when stored by an older
+     * app): a status with a seen `seq` is new only when made after this.
+     */
+    public var madeAt: UInt64
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -4688,7 +4693,11 @@ public struct SessionStatus: Equatable, Hashable {
          */reportedAt: UInt64, 
         /**
          * The status `seq`.
-         */seq: UInt64) {
+         */seq: UInt64, 
+        /**
+         * The status's own time `t`, by the machine's clock, Unix ms (0 when stored by an older
+         * app): a status with a seen `seq` is new only when made after this.
+         */madeAt: UInt64 = UInt64(0)) {
         self.session = session
         self.left = left
         self.idle = idle
@@ -4697,6 +4706,7 @@ public struct SessionStatus: Equatable, Hashable {
         self.place = place
         self.reportedAt = reportedAt
         self.seq = seq
+        self.madeAt = madeAt
     }
 
     
@@ -4722,7 +4732,8 @@ public struct FfiConverterTypeSessionStatus: FfiConverterRustBuffer {
                 stop: FfiConverterOptionUInt64.read(from: &buf), 
                 place: FfiConverterOptionString.read(from: &buf), 
                 reportedAt: FfiConverterUInt64.read(from: &buf), 
-                seq: FfiConverterUInt64.read(from: &buf)
+                seq: FfiConverterUInt64.read(from: &buf), 
+                madeAt: FfiConverterUInt64.read(from: &buf)
         )
     }
 
@@ -4735,6 +4746,7 @@ public struct FfiConverterTypeSessionStatus: FfiConverterRustBuffer {
         FfiConverterOptionString.write(value.place, into: &buf)
         FfiConverterUInt64.write(value.reportedAt, into: &buf)
         FfiConverterUInt64.write(value.seq, into: &buf)
+        FfiConverterUInt64.write(value.madeAt, into: &buf)
     }
 }
 

@@ -31,6 +31,10 @@ pub struct SessionStatus {
     pub reported_at: u64,
     /// The status `seq`.
     pub seq: u64,
+    /// The status's own time `t`, by the machine's clock, Unix ms (0 when stored by an older
+    /// app): a status with a seen `seq` is new only when made after this.
+    #[uniffi(default = 0)]
+    pub made_at: u64,
 }
 
 /// A paired machine.

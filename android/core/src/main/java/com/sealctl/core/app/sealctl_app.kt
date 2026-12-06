@@ -5063,6 +5063,12 @@ data class SessionStatus (
      * The status `seq`.
      */
     var `seq`: kotlin.ULong
+    , 
+    /**
+     * The status's own time `t`, by the machine's clock, Unix ms (0 when stored by an older
+     * app): a status with a seen `seq` is new only when made after this.
+     */
+    var `madeAt`: kotlin.ULong = 0uL 
     
 ){
     
@@ -5087,6 +5093,7 @@ public object FfiConverterTypeSessionStatus: FfiConverterRustBuffer<SessionStatu
             FfiConverterOptionalString.read(buf),
             FfiConverterULong.read(buf),
             FfiConverterULong.read(buf),
+            FfiConverterULong.read(buf),
         )
     }
 
@@ -5098,7 +5105,8 @@ public object FfiConverterTypeSessionStatus: FfiConverterRustBuffer<SessionStatu
             FfiConverterOptionalULong.allocationSize(value.`stop`) +
             FfiConverterOptionalString.allocationSize(value.`place`) +
             FfiConverterULong.allocationSize(value.`reportedAt`) +
-            FfiConverterULong.allocationSize(value.`seq`)
+            FfiConverterULong.allocationSize(value.`seq`) +
+            FfiConverterULong.allocationSize(value.`madeAt`)
     )
 
     override fun write(value: SessionStatus, buf: ByteBuffer) {
@@ -5110,6 +5118,7 @@ public object FfiConverterTypeSessionStatus: FfiConverterRustBuffer<SessionStatu
             FfiConverterOptionalString.write(value.`place`, buf)
             FfiConverterULong.write(value.`reportedAt`, buf)
             FfiConverterULong.write(value.`seq`, buf)
+            FfiConverterULong.write(value.`madeAt`, buf)
     }
 }
 

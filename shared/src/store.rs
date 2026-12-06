@@ -568,12 +568,18 @@ impl Store {
         };
         let seen = m.last_status.as_ref().map_or(0, |st| st.seq);
         // A machine whose counter went back (its machine file rewritten with an older `seq`)
-        // sends numbers this phone has seen. A resent status keeps its time, from before the
-        // stored one arrived; a status made well after that is new, whatever its `seq`.
-        let made_later = m
-            .last_status
-            .as_ref()
-            .is_some_and(|st| status.time > st.reported_at.saturating_add(SEQ_RESTART_SKEW_MS));
+        // sends numbers this phone has seen. A resent status keeps its own time, so a status the
+        // machine made after the stored one is new, whatever its `seq`. Both times are the
+        // machine's clock, so a machine clock ahead of the phone's lets no resend through. A
+        // status stored by an older app has no machine time: then it must be made well after
+        // the stored one arrived, by the phone's clock.
+        let made_later = m.last_status.as_ref().is_some_and(|st| {
+            if st.made_at > 0 {
+                status.time > st.made_at
+            } else {
+                status.time > st.reported_at.saturating_add(SEQ_RESTART_SKEW_MS)
+            }
+        });
         if status.seq != 0 && status.seq <= seen && !made_later {
             return Ok(ReportResult {
                 ack: Some(status.seq),
@@ -590,9 +596,11 @@ impl Store {
                 place: st.place.clone(),
                 reported_at: at,
                 seq: status.seq,
+                made_at: status.time,
             });
         } else if let Some(prev) = m.last_status.as_mut() {
             prev.seq = status.seq;
+            prev.made_at = prev.made_at.max(status.time);
         }
         m.last_seen = Some(m.last_seen.unwrap_or(0).max(at));
         m.updated = bump(m.updated, now);
@@ -2646,6 +2654,40 @@ mod tests {
     }
 
     #[test]
+    fn a_status_stored_without_its_machine_time_falls_back_to_the_arrival() {
+        use sealctl_core::wire::{MachineStatus, SessionState};
+        let st = store();
+        let m = paired(&st);
+        let t = 1_796_099_400_000;
+        let status = |seq: u64, time: u64| MachineStatus {
+            seq,
+            time,
+            state: Some(SessionState {
+                session: "open".into(),
+                ..SessionState::default()
+            }),
+            ..MachineStatus::default()
+        };
+        let seq = |st: &Store| {
+            st.snapshot()
+                .unwrap()
+                .machine(&m.id())
+                .and_then(|m| m.last_status.clone())
+                .unwrap()
+                .seq
+        };
+        st.set_now(t);
+        // as an older app stored it: no machine time
+        st.apply_status(m.id(), status(1752, 0), 0).unwrap();
+        st.apply_status(m.id(), status(3, t + SEQ_RESTART_SKEW_MS), 0)
+            .unwrap();
+        assert_eq!(seq(&st), 1752, "within the allowance: a resend");
+        st.apply_status(m.id(), status(3, t + SEQ_RESTART_SKEW_MS + 1), 0)
+            .unwrap();
+        assert_eq!(seq(&st), 3);
+    }
+
+    #[test]
     fn a_status_with_a_seen_seq_made_later_is_taken() {
         use sealctl_core::wire::{MachineStatus, SessionState};
         let st = store();
@@ -2674,9 +2716,8 @@ mod tests {
         st.apply_status(m.id(), status(1700, t - 60_000, "locked"), 0)
             .unwrap();
         assert_eq!((last(&st).seq, last(&st).session.as_str()), (1752, "open"));
-        // within the clock allowance a lower seq is a resend too
-        st.apply_status(m.id(), status(3, t + SEQ_RESTART_SKEW_MS, "locked"), 0)
-            .unwrap();
+        // one made at the same machine time is a resend too
+        st.apply_status(m.id(), status(3, t, "locked"), 0).unwrap();
         assert_eq!(last(&st).seq, 1752);
         // made days later by a machine whose counter went back: taken, and counted from there
         let later = t + 3 * 24 * 3_600_000;
@@ -2691,6 +2732,13 @@ mod tests {
         st.apply_status(m.id(), status(40, later, "locked"), 0)
             .unwrap();
         assert_eq!(last(&st).seq, 41);
+        // a machine clock an hour ahead of the phone's: its resends are still resends
+        let ahead = later + 3_600_000;
+        st.apply_status(m.id(), status(42, ahead, "open"), 0)
+            .unwrap();
+        st.apply_status(m.id(), status(41, ahead - 1_000, "locked"), 0)
+            .unwrap();
+        assert_eq!((last(&st).seq, last(&st).session.as_str()), (42, "open"));
     }
 
     #[test]

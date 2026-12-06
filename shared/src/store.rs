@@ -25,6 +25,9 @@ pub const USAGE_MAX: i64 = 50_000;
 pub const USAGE_KEEP_MS: u64 = crate::prune::NINETY_DAYS_MS;
 /// Days of daily counts kept: the Activity heatmap's 53 weeks and a margin.
 pub const DAILY_KEEP_DAYS: i64 = 400;
+/// How much later than the stored status's arrival a status must be made to count as new
+/// although its `seq` was seen: a machine's clock may be this much ahead of the phone's.
+const SEQ_RESTART_SKEW_MS: u64 = 10 * 60 * 1000;
 const _: () = assert!(DAILY_KEEP_DAYS > 53 * 7);
 /// The doc that says the daily counts still wait for their one backfill from the usage rows
 /// stored before the counts existed.
@@ -564,7 +567,14 @@ impl Store {
             return Err(AppError::NotFound);
         };
         let seen = m.last_status.as_ref().map_or(0, |st| st.seq);
-        if status.seq != 0 && status.seq <= seen {
+        // A machine whose counter went back (its machine file rewritten with an older `seq`)
+        // sends numbers this phone has seen. A resent status keeps its time, from before the
+        // stored one arrived; a status made well after that is new, whatever its `seq`.
+        let made_later = m
+            .last_status
+            .as_ref()
+            .is_some_and(|st| status.time > st.reported_at.saturating_add(SEQ_RESTART_SKEW_MS));
+        if status.seq != 0 && status.seq <= seen && !made_later {
             return Ok(ReportResult {
                 ack: Some(status.seq),
                 handback: None,
@@ -2633,6 +2643,54 @@ mod tests {
         .unwrap();
         assert_eq!(st.summary("2026-11".into()).unwrap().keys_used, 3);
         assert_eq!(st.summary("2026-12".into()).unwrap().keys_used, 0);
+    }
+
+    #[test]
+    fn a_status_with_a_seen_seq_made_later_is_taken() {
+        use sealctl_core::wire::{MachineStatus, SessionState};
+        let st = store();
+        let m = paired(&st);
+        let t = 1_796_099_400_000;
+        let status = |seq: u64, time: u64, session: &str| MachineStatus {
+            seq,
+            time,
+            state: Some(SessionState {
+                session: session.into(),
+                ..SessionState::default()
+            }),
+            ..MachineStatus::default()
+        };
+        let last = |st: &Store| {
+            st.snapshot()
+                .unwrap()
+                .machine(&m.id())
+                .and_then(|m| m.last_status.clone())
+                .unwrap()
+        };
+        st.set_now(t);
+        st.apply_status(m.id(), status(1752, t, "open"), 0).unwrap();
+        // a resend of an earlier status (its own, earlier time) is still ignored
+        st.set_now(t + 60_000);
+        st.apply_status(m.id(), status(1700, t - 60_000, "locked"), 0)
+            .unwrap();
+        assert_eq!((last(&st).seq, last(&st).session.as_str()), (1752, "open"));
+        // within the clock allowance a lower seq is a resend too
+        st.apply_status(m.id(), status(3, t + SEQ_RESTART_SKEW_MS, "locked"), 0)
+            .unwrap();
+        assert_eq!(last(&st).seq, 1752);
+        // made days later by a machine whose counter went back: taken, and counted from there
+        let later = t + 3 * 24 * 3_600_000;
+        st.set_now(later);
+        st.apply_status(m.id(), status(40, later, "locked"), 0)
+            .unwrap();
+        assert_eq!((last(&st).seq, last(&st).session.as_str()), (40, "locked"));
+        st.apply_status(m.id(), status(41, later + 1_000, "open"), 0)
+            .unwrap();
+        assert_eq!((last(&st).seq, last(&st).session.as_str()), (41, "open"));
+        // and its own resend after that is ignored again
+        st.apply_status(m.id(), status(40, later, "locked"), 0)
+            .unwrap();
+        assert_eq!(last(&st).seq, 41);
     }
 
     #[test]

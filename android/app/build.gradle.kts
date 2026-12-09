@@ -124,10 +124,11 @@ android {
 
 // The JVM tests' native parts: the host build of the shared core and the fake relay and machine
 // the Engine tests talk to (cargo, from the repository root; already built, it only checks).
-// A staging build without a staging relay would talk to nothing; without its Firebase file the
+// A staging APK without a staging relay would talk to nothing. Checked only when it is packaged,
+// so lint and test over all variants work without the property. Without its Firebase file the
 // plugin would look for the staging package in the production file.
 tasks.configureEach {
-    if (name == "preStagingBuild") doFirst {
+    if (name == "packageStaging") doFirst {
         if (stagingRelayUrl.isNullOrBlank()) throw GradleException("Set sealctl.stagingRelayUrl (local.properties or -P) to build staging")
     }
     if (name == "processStagingGoogleServices") enabled = hasStagingFirebase

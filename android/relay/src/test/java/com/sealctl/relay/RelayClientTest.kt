@@ -329,4 +329,33 @@ class RelayClientTest {
         } catch (e: IOException) {
         }
     }
+
+    /** The staging build's key goes out on every call, the health check and the socket upgrade; no key, no header. */
+    @Test
+    fun stagingKeyGoesOutOnEveryCallAndTheSocket() = runTest {
+        val keyed = RelayClient(server.url("/").toString().trimEnd('/'), { keys }, now = { clock }, stagingKey = "fixture-staging-key")
+        server.enqueue(json(200, """{"machines":[]}"""))
+        keyed.machines()
+        assertEquals("fixture-staging-key", server.takeRequest().getHeader(RelayClient.STAGING_KEY_HEADER))
+        server.enqueue(json(200, """{"ok":true,"time":1}"""))
+        keyed.health()
+        assertEquals("fixture-staging-key", server.takeRequest().getHeader(RelayClient.STAGING_KEY_HEADER))
+        server.enqueue(json(401, """{"error":"staging_key"}"""))
+        val closed = java.util.concurrent.CountDownLatch(1)
+        keyed.openSocket(object : okhttp3.WebSocketListener() {
+            override fun onFailure(webSocket: okhttp3.WebSocket, t: Throwable, response: okhttp3.Response?) = closed.countDown()
+        })
+        val upgrade = server.takeRequest(5, TimeUnit.SECONDS)!!
+        assertEquals("/v1/phones/6jOhto9rTH8m9Up6iegjDiB66iuP5cbQcp5Jsw0S-Vk/socket", upgrade.path)
+        assertEquals("fixture-staging-key", upgrade.getHeader(RelayClient.STAGING_KEY_HEADER))
+        assertTrue(closed.await(5, TimeUnit.SECONDS))
+
+        // debug and release builds: an empty key sends no header
+        server.enqueue(json(200, """{"machines":[]}"""))
+        client.machines()
+        assertNull(server.takeRequest().getHeader(RelayClient.STAGING_KEY_HEADER))
+        server.enqueue(json(200, """{"ok":true,"time":1}"""))
+        client.health()
+        assertNull(server.takeRequest().getHeader(RelayClient.STAGING_KEY_HEADER))
+    }
 }

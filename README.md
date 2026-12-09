@@ -41,6 +41,7 @@ Build settings go in `android/local.properties`, which is not committed:
 | --- | --- | --- |
 | `sealctl.relayUrl` | `https://relay.sealctl.com` | The relay this build talks to (point it at a staging relay for testing) |
 | `sealctl.stagingRelayUrl` | none | The staging build's relay (also `-Psealctl.stagingRelayUrl=…`); the staging build refuses to start without it |
+| `sealctl.stagingRelayKey` | empty | The staging relay's developer key, sent as `X-Sealctl-Staging-Key` by the staging build only (also `-Psealctl.stagingRelayKey=…` or the environment variable `SEALCTL_STAGING_RELAY_KEY`). Empty: no header. Never commit it |
 | `sealctl.testDelaySecs` | `0` | Debug and staging builds only: shortens the level 3 delay for tests |
 
 Push needs the Firebase app configuration at `android/app/google-services.json`, written at

@@ -170,6 +170,8 @@ class Engine(
         onAccepted = { t -> safe { store.relayAccepted(t.toULong()) } },
         rateLimitedUntil = Polling.keptWindow(relayPrefs.getLong(RATE_LIMITED_UNTIL, 0), System.currentTimeMillis()),
         onRateLimited = { until -> relayPrefs.edit().putLong(RATE_LIMITED_UNTIL, until).apply() },
+        // the staging build's developer key for the staging relay; empty in debug and release
+        stagingKey = BuildConfig.STAGING_RELAY_KEY,
     )
 
     /** An erase cut short by a stop is finished before anything reads the database (SPEC.md 11.19). */

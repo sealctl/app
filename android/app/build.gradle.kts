@@ -11,6 +11,9 @@ plugins {
 // Untracked build settings (android/local.properties):
 //   sealctl.relayUrl        relay origin; production by default
 //   sealctl.stagingRelayUrl the staging build's relay (also -Psealctl.stagingRelayUrl); no default
+//   sealctl.stagingRelayKey the staging relay's developer key, sent as X-Sealctl-Staging-Key (also
+//                           -Psealctl.stagingRelayKey, or the environment variable
+//                           SEALCTL_STAGING_RELAY_KEY); staging build only, empty by default
 //   sealctl.testDelaySecs   debug and staging builds only: shortens the level 3 delay for tests
 val localProps = Properties().apply {
     val f = rootProject.file("local.properties")
@@ -19,6 +22,17 @@ val localProps = Properties().apply {
 val relayUrl = localProps.getProperty("sealctl.relayUrl", "https://relay.sealctl.com")
 val testDelaySecs = localProps.getProperty("sealctl.testDelaySecs", "0").toInt()
 val stagingRelayUrl = (findProperty("sealctl.stagingRelayUrl") as String?) ?: localProps.getProperty("sealctl.stagingRelayUrl")
+// Never committed and never printed: a -P property, the environment (ops/staging/deploy.sh passes it
+// through `sealctl run`, so it is not on a command line), or local.properties. Only the staging build
+// gets it; debug and release send no key.
+val stagingRelayKey = ((findProperty("sealctl.stagingRelayKey") as String?)
+    ?: providers.environmentVariable("SEALCTL_STAGING_RELAY_KEY").orNull
+    ?: localProps.getProperty("sealctl.stagingRelayKey")).orEmpty().trim()
+// It goes into a Java string literal: printable ASCII without quotes or backslashes (the message
+// does not repeat the value).
+if (!Regex("[\\x21-\\x7e&&[^\"\\\\]]*").matches(stagingRelayKey)) {
+    throw GradleException("sealctl.stagingRelayKey must be printable ASCII without spaces, quotes or backslashes")
+}
 
 // The Firebase configuration is written at build time and never committed (SPEC.md 17.2).
 // Without it the app builds and runs, with push turned off. The staging build has its own,
@@ -40,6 +54,7 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "RELAY_URL", "\"$relayUrl\"")
         buildConfigField("boolean", "HAS_FIREBASE", "$hasFirebase")
+        buildConfigField("String", "STAGING_RELAY_KEY", "\"\"")
         manifestPlaceholders["appLabel"] = "sealctl"
         ndk { abiFilters += listOf("arm64-v8a", "x86_64", "armeabi-v7a") }
     }
@@ -63,6 +78,7 @@ android {
             matchingFallbacks += "debug"
             manifestPlaceholders["appLabel"] = "sealctl staging"
             buildConfigField("String", "RELAY_URL", "\"${stagingRelayUrl.orEmpty()}\"")
+            buildConfigField("String", "STAGING_RELAY_KEY", "\"$stagingRelayKey\"")
             buildConfigField("boolean", "HAS_FIREBASE", "$hasStagingFirebase")
         }
     }

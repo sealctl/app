@@ -67,7 +67,9 @@ data class RelayDevice(val device: String, val platform: String, val sandbox: Bo
 /**
  * The Relay API client (SPEC.md 8): every call signed by the phone key with the core's
  * `relay_headers`, a clock offset corrected from `401 clock_skew`, the rate-limit window, and
- * HTTP/2 over TLS with no cache.
+ * HTTP/2 over TLS with no cache. [stagingKey], when not empty, goes out as
+ * `X-Sealctl-Staging-Key` on every call and the socket upgrade (a staging relay closed to the
+ * public; only the staging build has one, SPEC.md 8.1).
  */
 class RelayClient(
     val baseUrl: String,
@@ -82,6 +84,8 @@ class RelayClient(
     rateLimitedUntil: Long = 0,
     /** A new rate-limit window's end, to keep for the next process (SPEC.md 8.1). */
     private val onRateLimited: (Long) -> Unit = {},
+    /** The staging relay's developer key; empty sends none. Never logged. */
+    private val stagingKey: String = "",
 ) {
     @Volatile var clockOffsetSecs: Long = 0
     @Volatile var rateLimitedUntil: Long = rateLimitedUntil
@@ -120,6 +124,10 @@ class RelayClient(
     }
 
     private fun unixTime(): Long = now() / 1000 + clockOffsetSecs
+
+    /** Adds the staging key, when this build has one. */
+    private fun Request.Builder.staging(): Request.Builder =
+        if (stagingKey.isEmpty()) this else header(STAGING_KEY_HEADER, stagingKey)
 
     /** One signed call. Throws [RelayException] on an error answer and [IOException] offline. */
     suspend fun call(method: String, path: String, body: JsonObject? = null, userTapped: Boolean = false): JsonObject =
@@ -177,6 +185,7 @@ class RelayClient(
             .header("Sealctl-Key", h.key)
             .header("Sealctl-Time", h.time)
             .header("Sealctl-Signature", h.signature)
+            .staging()
             .build()
         http.newCall(req).execute().use { res ->
             val text = res.body.string()
@@ -192,7 +201,7 @@ class RelayClient(
     // ---------- typed calls (SPEC.md 8.2) ----------
 
     suspend fun health(): JsonObject = withContext(Dispatchers.IO) {
-        http.newCall(Request.Builder().url(baseUrl.trimEnd('/') + "/v1/health").build()).execute().use {
+        http.newCall(Request.Builder().url(baseUrl.trimEnd('/') + "/v1/health").staging().build()).execute().use {
             Json.parseToJsonElement(it.body.string()).jsonObject
         }
     }
@@ -315,12 +324,16 @@ class RelayClient(
         val url = baseUrl.trimEnd('/').replaceFirst("http", "ws") + path
         val req = Request.Builder().url(url)
             .header("Sealctl-Key", h.key).header("Sealctl-Time", h.time).header("Sealctl-Signature", h.signature)
+            .staging()
             .build()
         return http.newWebSocket(req, listener)
     }
 
     companion object {
         private val JSON = "application/json".toMediaType()
+
+        /** The header a staging relay with `STAGING_KEY` set checks (relay SPEC 3.19). */
+        const val STAGING_KEY_HEADER = "X-Sealctl-Staging-Key"
 
         /** The longest `Retry-After` taken from a `5xx`: the relay's maintenance never asks for more. */
         const val MAX_RETRY_AFTER_SECS = 3600L

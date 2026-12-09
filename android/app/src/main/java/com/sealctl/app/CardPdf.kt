@@ -69,7 +69,7 @@ object CardPdf {
     }
 
     fun share(context: Context, letter: Boolean) {
-        val uri = FileProvider.getUriForFile(context, "com.sealctl.app.files", file(context, letter))
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file(context, letter))
         context.startActivity(
             Intent.createChooser(
                 Intent(Intent.ACTION_SEND).setType("application/pdf").putExtra(Intent.EXTRA_STREAM, uri)

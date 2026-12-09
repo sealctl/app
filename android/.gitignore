@@ -7,3 +7,4 @@ local.properties
 captures/
 # Firebase app configuration: written at build time, never committed (SPEC.md 17.2).
 app/google-services.json
+app/src/staging/google-services.json

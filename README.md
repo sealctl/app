@@ -40,10 +40,17 @@ Build settings go in `android/local.properties`, which is not committed:
 | Key | Default | Use |
 | --- | --- | --- |
 | `sealctl.relayUrl` | `https://relay.sealctl.com` | The relay this build talks to (point it at a staging relay for testing) |
-| `sealctl.testDelaySecs` | `0` | Debug builds only: shortens the level 3 delay for tests |
+| `sealctl.stagingRelayUrl` | none | The staging build's relay (also `-Psealctl.stagingRelayUrl=…`); the staging build refuses to start without it |
+| `sealctl.testDelaySecs` | `0` | Debug and staging builds only: shortens the level 3 delay for tests |
 
 Push needs the Firebase app configuration at `android/app/google-services.json`, written at
 build time and never committed (SPEC.md 17.2). Without it the app builds with push turned off.
+
+`./gradlew assembleStaging` builds a test app for a staging relay: package `com.sealctl.app.staging`,
+named "sealctl staging", debug-signed, with the debug build's extras. It installs next to the real
+app and never shares its data or keys. Its Firebase configuration (the staging Firebase project) goes
+in `android/app/src/staging/google-services.json`, also never committed; without it the staging app
+has push turned off.
 
 ## iPhone
 

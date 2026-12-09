@@ -9,19 +9,23 @@ plugins {
 }
 
 // Untracked build settings (android/local.properties):
-//   sealctl.relayUrl      relay origin; production by default
-//   sealctl.testDelaySecs debug builds only: shortens the level 3 delay for tests
+//   sealctl.relayUrl        relay origin; production by default
+//   sealctl.stagingRelayUrl the staging build's relay (also -Psealctl.stagingRelayUrl); no default
+//   sealctl.testDelaySecs   debug and staging builds only: shortens the level 3 delay for tests
 val localProps = Properties().apply {
     val f = rootProject.file("local.properties")
     if (f.exists()) f.inputStream().use { load(it) }
 }
 val relayUrl = localProps.getProperty("sealctl.relayUrl", "https://relay.sealctl.com")
 val testDelaySecs = localProps.getProperty("sealctl.testDelaySecs", "0").toInt()
+val stagingRelayUrl = (findProperty("sealctl.stagingRelayUrl") as String?) ?: localProps.getProperty("sealctl.stagingRelayUrl")
 
 // The Firebase configuration is written at build time and never committed (SPEC.md 17.2).
-// Without it the app builds and runs, with push turned off.
+// Without it the app builds and runs, with push turned off. The staging build has its own,
+// src/staging/google-services.json (the staging Firebase project, its own package name).
 val hasFirebase = file("google-services.json").exists()
-if (hasFirebase) apply(plugin = libs.plugins.google.services.get().pluginId)
+val hasStagingFirebase = file("src/staging/google-services.json").exists()
+if (hasFirebase || hasStagingFirebase) apply(plugin = libs.plugins.google.services.get().pluginId)
 
 android {
     namespace = "com.sealctl.app"
@@ -36,6 +40,7 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "RELAY_URL", "\"$relayUrl\"")
         buildConfigField("boolean", "HAS_FIREBASE", "$hasFirebase")
+        manifestPlaceholders["appLabel"] = "sealctl"
         ndk { abiFilters += listOf("arm64-v8a", "x86_64", "armeabi-v7a") }
     }
 
@@ -49,6 +54,24 @@ android {
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             buildConfigField("int", "TEST_DELAY_SECS", "0")
         }
+        // A test app for the staging relay: debug-signed, installed next to the real app under its
+        // own package and name, so it never shares (or replaces) the real app's keys.
+        create("staging") {
+            initWith(getByName("debug"))
+            applicationIdSuffix = ".staging"
+            versionNameSuffix = "-staging"
+            matchingFallbacks += "debug"
+            manifestPlaceholders["appLabel"] = "sealctl staging"
+            buildConfigField("String", "RELAY_URL", "\"${stagingRelayUrl.orEmpty()}\"")
+            buildConfigField("boolean", "HAS_FIREBASE", "$hasStagingFirebase")
+        }
+    }
+
+    // The staging build has the debug build's extras (the adb push receiver, the debug network config).
+    sourceSets.getByName("staging") {
+        manifest.srcFile("src/debug/AndroidManifest.xml")
+        kotlin.directories += "src/debug/java"
+        res.directories += "src/debug/res"
     }
 
     compileOptions {
@@ -101,6 +124,16 @@ android {
 
 // The JVM tests' native parts: the host build of the shared core and the fake relay and machine
 // the Engine tests talk to (cargo, from the repository root; already built, it only checks).
+// A staging build without a staging relay would talk to nothing; without its Firebase file the
+// plugin would look for the staging package in the production file.
+tasks.configureEach {
+    if (name == "preStagingBuild") doFirst {
+        if (stagingRelayUrl.isNullOrBlank()) throw GradleException("Set sealctl.stagingRelayUrl (local.properties or -P) to build staging")
+    }
+    if (name == "processStagingGoogleServices") enabled = hasStagingFirebase
+    if (name == "processDebugGoogleServices" || name == "processReleaseGoogleServices") enabled = hasFirebase
+}
+
 val hostTools = tasks.register<Exec>("hostTools") {
     workingDir = rootProject.file("..")
     commandLine("cargo", "build", "--locked", "-p", "sealctl-app", "-p", "fake-relay", "-p", "fake-machine")

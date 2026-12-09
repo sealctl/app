@@ -122,19 +122,21 @@ android {
     }
 }
 
-// The JVM tests' native parts: the host build of the shared core and the fake relay and machine
-// the Engine tests talk to (cargo, from the repository root; already built, it only checks).
-// A staging APK without a staging relay would talk to nothing. Checked only when it is packaged,
-// so lint and test over all variants work without the property. Without its Firebase file the
-// plugin would look for the staging package in the production file.
+// A staging APK without a staging relay would talk to nothing, so asking for one by name
+// (assembleStaging, bundleStaging, installStaging) without the property fails. A build of every
+// variant (`assemble`, as CodeQL runs it), lint and test work without it. Without its Firebase file
+// the plugin would look for the staging package in the production file.
+val stagingRequested = gradle.startParameter.taskNames.any { it.contains("staging", ignoreCase = true) }
 tasks.configureEach {
-    if (name == "packageStaging") doFirst {
-        if (stagingRelayUrl.isNullOrBlank()) throw GradleException("Set sealctl.stagingRelayUrl (local.properties or -P) to build staging")
+    if (name == "packageStaging" || name == "packageStagingBundle") doFirst {
+        if (stagingRelayUrl.isNullOrBlank() && stagingRequested) throw GradleException("Set sealctl.stagingRelayUrl (local.properties or -P) to build staging")
     }
     if (name == "processStagingGoogleServices") enabled = hasStagingFirebase
     if (name == "processDebugGoogleServices" || name == "processReleaseGoogleServices") enabled = hasFirebase
 }
 
+// The JVM tests' native parts: the host build of the shared core and the fake relay and machine
+// the Engine tests talk to (cargo, from the repository root; already built, it only checks).
 val hostTools = tasks.register<Exec>("hostTools") {
     workingDir = rootProject.file("..")
     commandLine("cargo", "build", "--locked", "-p", "sealctl-app", "-p", "fake-relay", "-p", "fake-machine")

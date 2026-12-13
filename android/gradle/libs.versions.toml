@@ -20,7 +20,7 @@ jna = "5.19.1"
 junit = "4.13.2"
 robolectric = "4.18.1"
 # The Android 16 (API 36) jar Robolectric 4.18 runs the JVM tests on.
-robolectricAndroidAll = "16-robolectric-13921718-2-i7"
+robolectricAndroidAll = "17-robolectric-16653203-i7"
 
 [libraries]
 core-ktx = { group = "androidx.core", name = "core-ktx", version = "1.19.0" }

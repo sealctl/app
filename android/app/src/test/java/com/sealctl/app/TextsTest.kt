@@ -30,6 +30,22 @@ class TextsTest {
     }
 
     @Test
+    fun aTimeSaysItsDayWhenItIsNotToday() {
+        val utc = java.time.ZoneOffset.UTC
+        // 2027-01-15T08:00:00Z
+        val now = 1_800_000_000_000
+        val h = 3_600_000L
+        assertEquals("09:15", Texts.timeNear(now + h + 15 * 60_000, now, utc))
+        assertEquals("23:59", Texts.timeNear(now + 16 * h - 60_000, now, utc))
+        assertEquals("00:00 tomorrow", Texts.timeNear(now + 16 * h, now, utc))
+        assertEquals("08:00 tomorrow", Texts.timeNear(now + 24 * h, now, utc))
+        assertEquals("23:59 yesterday", Texts.timeNear(now - 8 * h - 60_000, now, utc))
+        assertTrue(Texts.timeNear(now + 48 * h, now, utc).startsWith("08:00 on "))
+        // The day is the phone's own: 23:00 there, so an hour later is tomorrow.
+        assertEquals("00:00 tomorrow", Texts.timeNear(now + h, now, java.time.ZoneOffset.ofHours(-9)))
+    }
+
+    @Test
     fun buttonsAndConfirmations() {
         assertEquals("Allow for this session", Texts.button(ReplyOption.ALLOW_SESSION, RequestKind.OPEN))
         assertEquals("Allow once", Texts.button(ReplyOption.ALLOW_ONCE, RequestKind.OPEN))

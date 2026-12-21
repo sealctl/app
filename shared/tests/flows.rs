@@ -46,7 +46,6 @@ fn body(why: &str) -> RequestBody {
 fn ctx() -> DecideContext {
     DecideContext {
         now: now_ms(),
-        utc_offset_secs: 0,
         phone_unlocked: true,
         near: false,
         on_wifi: false,

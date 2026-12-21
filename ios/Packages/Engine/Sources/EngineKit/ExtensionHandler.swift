@@ -94,7 +94,7 @@ public struct ExtensionHandler: Sendable {
             s.session == "open" && (s.left.map { clockMs - Int64(s.reportedAt) < Int64($0) * 1000 } ?? false)
         } ?? false
         let ctx = DecideContext(
-            now: clock.now, utcOffsetSecs: Int32(TimeZone.current.secondsFromGMT()),
+            now: clock.now,
             phoneUnlocked: await vault.canReadRoot(), near: r.near, onWifi: await onWifiNow(),
             location: snap.location, currentPlace: snap.here,
             currentPlaceSettled: snap.here.flatMap { id in state.places.first { $0.id == id && !$0.deleted } }

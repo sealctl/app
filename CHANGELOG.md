@@ -56,9 +56,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
   connection in the background, and an answer from a notification button that comes before the
   app has started says "Couldn't send your answer — try again." instead of nothing.
 - Android: Activity shows the previous months behind a chevron, as on iPhone.
-- A machine's day ends at the next 02:00 local time or 24 hours after its first approval,
-  whichever is first (it was 14 hours, which ended a day begun in the morning in the middle of
-  the evening). The CLI's own hard stop changes to 24 hours in `sealctl/sealctl`.
+- A machine's day ends exactly 24 hours after its first approval, whatever the time on the wall
+  or the time zone (it was 14 hours, which ended a day begun in the morning in the middle of the
+  evening). The hard stop of `sealctl` on the computer changes to the same 24 hours. Leaving a
+  trusted place locks a machine for 24 hours after its latest session was allowed there.
+- Machines: the detail of an Open machine says the day of a time that is not today's: "Hard stop
+  at 09:15 tomorrow.", "Opened at 09:15 yesterday".
 - Without location access Always ("Allow all the time" on Android), approvals carry the place
   kind `none` (sessions up to 1 hour, growing), as without location: the phone can't notice
   leaving a place then. They carried `other` (10 minutes, no growth), so a phone at its trusted

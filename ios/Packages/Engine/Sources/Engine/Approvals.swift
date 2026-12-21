@@ -103,7 +103,7 @@ extension AppEngine {
             return (now - Int64(s.reportedAt)) / 1000 < Int64(left)
         } ?? false
         return DecideContext(
-            now: UInt64(now), utcOffsetSecs: utcOffset(), phoneUnlocked: await vault.canReadRoot(),
+            now: UInt64(now), phoneUnlocked: await vault.canReadRoot(),
             near: r.near, onWifi: onWifi, location: locationAccess(), currentPlace: here,
             currentPlaceSettled: placeSettledNow(),
             day: local.days.first { $0.machine == r.machine },

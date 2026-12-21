@@ -226,7 +226,7 @@ class Engine(
     private val placeConfirms = PlaceConfirms()
     /** Leaving trusted places: exits by place, and the machines allowed there (SPEC.md 11.9). */
     private val placeExits = PlaceExits(
-        grantsLeft = { ids -> safe { store.grantsLeft(ids, offset()) }.orEmpty() },
+        grantsLeft = { ids -> safe { store.grantsLeft(ids) }.orEmpty() },
         places = { state.value.places },
         machine = ::machine,
         lock = { m, g -> lockOutcome(m, "place", userTapped = false, grant = g) == Outbox.Result.SENT },
@@ -609,7 +609,6 @@ class Engine(
         } ?: false
         return DecideContext(
             now = clockNow().toULong(),
-            utcOffsetSecs = offset(),
             phoneUnlocked = unlocked,
             near = r.near,
             onWifi = onWifi,

@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 @testable import Engine
 import EngineKit
@@ -107,6 +108,20 @@ struct MachineCardTests {
         #expect(MachineView.openRow(s, now: now + min) == "Open · locks in 2 h 9 min")
         #expect(MachineView.spokenOpenRow(s, now: now) == "Open, locks in 2 hours 10 minutes")
         #expect(MachineView.openRow(s, now: now + 130 * min) == nil)
+    }
+
+    @Test func aTimeSaysItsDayWhenItIsNotToday() throws {
+        let utc = try #require(TimeZone(secondsFromGMT: 0))
+        // `now` is 2027-01-15T08:00:00Z.
+        #expect(Texts.timeNear(now + hour + 15 * min, now: now, zone: utc) == "09:15")
+        #expect(Texts.timeNear(now + 16 * hour - min, now: now, zone: utc) == "23:59")
+        #expect(Texts.timeNear(now + 16 * hour, now: now, zone: utc) == "00:00 tomorrow")
+        #expect(Texts.timeNear(now + 24 * hour, now: now, zone: utc) == "08:00 tomorrow")
+        #expect(Texts.timeNear(now - 8 * hour - min, now: now, zone: utc) == "23:59 yesterday")
+        #expect(Texts.timeNear(now + 48 * hour, now: now, zone: utc).hasPrefix("08:00 on "))
+        // The day is the phone's own: 23:00 there, so an hour later is tomorrow.
+        let west = try #require(TimeZone(secondsFromGMT: -9 * 3600))
+        #expect(Texts.timeNear(now + hour, now: now, zone: west) == "00:00 tomorrow")
     }
 
     @Test func anOpenCardIsReadInWords() {

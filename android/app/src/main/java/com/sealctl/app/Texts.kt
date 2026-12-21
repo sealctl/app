@@ -444,6 +444,22 @@ object Texts {
     fun time(ms: Long): String =
         DateTimeFormatter.ofPattern("HH:mm").format(Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()))
 
+    /**
+     * [time] with the day when it is not today's: "09:15 tomorrow", "09:15 yesterday", else with
+     * the date. A machine's day runs 24 hours, so its start and hard stop are seldom both today.
+     */
+    fun timeNear(ms: Long, now: Long, zone: ZoneId = ZoneId.systemDefault()): String {
+        val at = Instant.ofEpochMilli(ms).atZone(zone)
+        val time = DateTimeFormatter.ofPattern("HH:mm").format(at)
+        val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+        return when (at.toLocalDate()) {
+            today -> time
+            today.plusDays(1) -> "$time tomorrow"
+            today.minusDays(1) -> "$time yesterday"
+            else -> "$time on ${mediumDate(ms)}"
+        }
+    }
+
     fun isoDate(ms: Long): String = Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()).toLocalDate().toString()
 
     fun mediumDate(ms: Long): String =

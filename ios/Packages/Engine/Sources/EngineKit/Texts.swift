@@ -535,6 +535,26 @@ public enum Texts {
         return f.string(from: Date(timeIntervalSince1970: Double(ms) / 1000))
     }
 
+    /// ``time(_:)`` with the day when it is not today's: "09:15 tomorrow", "09:15 yesterday",
+    /// else with the date. A machine's day runs 24 hours, so its start and hard stop are seldom
+    /// both today.
+    public static func timeNear(_ ms: Int64, now: Int64, zone: TimeZone = .current) -> String {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = zone
+        let at = Date(timeIntervalSince1970: Double(ms) / 1000)
+        let f = DateFormatter()
+        f.timeZone = zone
+        f.dateFormat = "HH:mm"
+        let time = f.string(from: at)
+        let today = calendar.startOfDay(for: Date(timeIntervalSince1970: Double(now) / 1000))
+        switch calendar.dateComponents([.day], from: today, to: calendar.startOfDay(for: at)).day {
+        case 0: return time
+        case 1: return "\(time) tomorrow"
+        case -1: return "\(time) yesterday"
+        default: return "\(time) on \(mediumDate(ms))"
+        }
+    }
+
     /// Dates the user copies onto the card are always ISO.
     public static func isoDate(_ ms: Int64) -> String {
         let f = DateFormatter()

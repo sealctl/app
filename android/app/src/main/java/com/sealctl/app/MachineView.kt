@@ -111,11 +111,11 @@ data class MachineView(
                     val place = engine.state.value.places.firstOrNull { it.id == st.place }?.name
                     val opened = engine.local.value.days.firstOrNull { it.machine == m.key }?.firstApproval?.toLong()
                     val detail = buildString {
-                        if (opened != null) append("Opened at ${Texts.time(opened)}")
+                        if (opened != null) append("Opened at ${Texts.timeNear(opened, now)}")
                         if (place != null) append(" at $place")
                         if (opened != null) append(". ")
                         if (isActive(s, now)) s.allowanceSecs?.let { append("Locks after ${Texts.duration(it.toLong())} idle. ") }
-                        st.stop?.let { append("Hard stop at ${Texts.time(it.toLong())}.") }
+                        st.stop?.let { append("Hard stop at ${Texts.timeNear(it.toLong(), now)}.") }
                     }.trim()
                     val left = (s.locksAt.toLong() - now + 999) / 1000
                     return MachineView(m, name, MachineState.Open, row, detail, left, model, spokenOpenRow(s, now))

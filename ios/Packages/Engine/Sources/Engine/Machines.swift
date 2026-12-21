@@ -428,7 +428,7 @@ extension AppEngine {
     /// rule): each machine's latest session allowed at one, wherever its day began.
     func grantsLeft(_ ids: [String]) async -> [GrantRecord] {
         guard !ids.isEmpty else { return [] }
-        return (try? await db.run { try $0.grantsLeft(left: ids, utcOffsetSecs: utcOffset()) }) ?? []
+        return (try? await db.run { try $0.grantsLeft(left: ids) }) ?? []
     }
 
     /// Sends a lock for each allowance and records it once the relay took it; one that did not
@@ -554,11 +554,11 @@ public struct MachineView: Sendable, Identifiable {
                 let place = engine.state.places.first { $0.id == st.place }?.name
                 let opened = engine.local.days.first { $0.machine == m.key }.map { Int64($0.firstApproval) }
                 var detail = ""
-                if let opened { detail += "Opened at \(Texts.time(opened))" }
+                if let opened { detail += "Opened at \(Texts.timeNear(opened, now: now))" }
                 if let place { detail += " at \(place)" }
                 if opened != nil { detail += ". " }
                 if isActive(s, now: now), let allow = s.allowanceSecs { detail += "Locks after \(Texts.duration(Int64(allow))) idle. " }
-                if let stop = st.stop { detail += "Hard stop at \(Texts.time(Int64(stop)))." }
+                if let stop = st.stop { detail += "Hard stop at \(Texts.timeNear(Int64(stop), now: now))." }
                 let left = (Int64(s.locksAt) - now + 999) / 1000
                 return MachineView(machine: m, name: name, state: .open, row: row,
                                    detail: detail.trimmingCharacters(in: .whitespaces), leftSecs: left,

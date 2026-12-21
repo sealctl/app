@@ -311,8 +311,7 @@ impl State {
 
 // ---------- local records ----------
 
-/// A machine's day (SPEC.md 9.3): ends at the next 02:00 local or 24 h after the first
-/// approval, whichever is first.
+/// A machine's day (SPEC.md 9.3): ends exactly 24 hours after its first approval.
 #[derive(uniffi::Record, Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct DayRecord {
@@ -323,7 +322,8 @@ pub struct DayRecord {
     /// TrustedPlace the day began at: an `open` answers by itself only there (SPEC.md 9.3).
     /// Leaving a place locks by [`GrantRecord`], not by this.
     pub place_id: Option<String>,
-    /// End of the day, Unix ms.
+    /// End of the day, Unix ms, as recorded. An earlier version recorded 02:00, so the rules
+    /// count from `first_approval` instead ([`crate::decide::day_active`]).
     pub ends: u64,
 }
 
@@ -340,8 +340,9 @@ pub struct GrantRecord {
     pub place_id: Option<String>,
     /// When it was allowed, Unix ms.
     pub at: u64,
-    /// The allowance ends by then at the latest: the end of the day it was allowed in, the
-    /// machine's hard stop.
+    /// The allowance ends by then at the latest, 24 hours after `at`: the machine's hard stop is
+    /// 24 hours after its first session, never later. The rules count from `at`, as an earlier
+    /// version recorded 02:00.
     pub ends: u64,
     /// A lock for this allowance was sent; leaving again sends none.
     pub locked: bool,

@@ -49,7 +49,7 @@ class PlaceExitsTest {
     )
 
     private val exits = PlaceExits(
-        grantsLeft = { ids -> grantsToLock(local(), places, ids, now.toULong(), 0) },
+        grantsLeft = { ids -> grantsToLock(local(), places, ids, now.toULong()) },
         places = { places },
         machine = { machines[it] },
         lock = { m, _ -> if (relayUp) { sent += m.key; true } else false },

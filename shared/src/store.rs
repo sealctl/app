@@ -440,7 +440,7 @@ impl Store {
                 .days
                 .iter()
                 .find(|d| d.machine == machine)
-                .is_some_and(|d| crate::decide::day_active(d, at, utc_offset_secs));
+                .is_some_and(|d| crate::decide::day_active(d, at));
             if !active {
                 first_of_day = true;
                 l.days.retain(|d| d.machine != machine);
@@ -448,21 +448,14 @@ impl Store {
                     machine: machine.clone(),
                     first_approval: at,
                     place_id: place_id.clone().filter(|_| !left_place),
-                    ends: day_end(at, utc_offset_secs),
+                    ends: day_end(at),
                 });
             }
         }
         // The machine takes its allowance from this reply's place, wherever its day began: an
         // allowance from a trusted place is locked when the phone leaves it (11.9).
         if crate::grants::sets_allowance(request.kind(), outcome, allowed) {
-            crate::grants::record_grant(
-                &mut l.grants,
-                &machine,
-                place_id,
-                at,
-                utc_offset_secs,
-                now,
-            );
+            crate::grants::record_grant(&mut l.grants, &machine, place_id, at, now);
         }
         l.dirty = true;
         let s = normalise(s);
@@ -1120,18 +1113,12 @@ impl Store {
     /// 11.9): every machine whose latest session was allowed at one of them, wherever its day
     /// began, not locked yet and not ended. Places no longer trusted lock nothing. Send each a
     /// lock, then [`LocalEvent::GrantLocked`].
-    pub fn grants_left(&self, left: Vec<String>, utc_offset_secs: i32) -> Result<Vec<GrantRecord>> {
+    pub fn grants_left(&self, left: Vec<String>) -> Result<Vec<GrantRecord>> {
         let c = lock(&self.conn)?;
         let s: State = read_doc(&c, "state")?;
         let l: LocalState = read_doc(&c, "local")?;
         let now = self.now(&c);
-        Ok(crate::grants::grants_to_lock(
-            l,
-            s.places,
-            left,
-            now,
-            utc_offset_secs,
-        ))
+        Ok(crate::grants::grants_to_lock(l, s.places, left, now))
     }
 
     /// Records a `report` request: status, uses, inventory, hand-back. `utc_offset_secs` is
@@ -1871,7 +1858,7 @@ mod tests {
     fn an_answer_given_by_itself_never_begins_a_day() {
         let st = store();
         let m = paired(&st);
-        // The day begins with a tap at 13:00 at the desk; it ends at 02:00.
+        // The day begins with a tap at 13:00 at the desk; it ends at 13:00 the next day.
         st.set_now(MIDNIGHT + 13 * H);
         let r = request_at(&m, "open", MIDNIGHT + 13 * H, Vec::new());
         let first = st
@@ -1887,11 +1874,27 @@ mod tests {
             .unwrap();
         assert!(first.first_of_day);
         let day = day_of(&st, &m.id()).unwrap();
-        assert_eq!(day.ends, MIDNIGHT + 26 * H);
-        // An open decided by itself at 01:59:59 is recorded once its reply was posted, after
-        // 02:00: the answer was the old day's, and begins no new one.
-        let r = request_at(&m, "open", MIDNIGHT + 26 * H - 1000, Vec::new());
-        st.set_now(MIDNIGHT + 26 * H + 2000);
+        assert_eq!(day.ends, MIDNIGHT + 37 * H);
+        // A tap to reopen the next morning is inside the day and leaves it as it is.
+        let r = request_at(&m, "open", MIDNIGHT + 33 * H, Vec::new());
+        st.set_now(MIDNIGHT + 33 * H);
+        let reopen = st
+            .answered(
+                r,
+                "one_tap".into(),
+                true,
+                false,
+                Some("desk".into()),
+                false,
+                0,
+            )
+            .unwrap();
+        assert!(!reopen.first_of_day);
+        assert_eq!(day_of(&st, &m.id()), Some(day.clone()));
+        // An open decided by itself at 12:59:59 is recorded once its reply was posted, after
+        // 13:00: the answer was the old day's, and begins no new one.
+        let r = request_at(&m, "open", MIDNIGHT + 37 * H - 1000, Vec::new());
+        st.set_now(MIDNIGHT + 37 * H + 2000);
         let late = st
             .answered(
                 r,
@@ -1905,13 +1908,13 @@ mod tests {
             .unwrap();
         assert!(!late.first_of_day);
         assert_eq!(day_of(&st, &m.id()), Some(day));
-        // So the next morning's first open at the desk still asks.
-        let morning = MIDNIGHT + 33 * H;
+        // So the next open at the desk still asks.
+        let later = MIDNIGHT + 39 * H;
         let d = day_of(&st, &m.id()).unwrap();
-        assert!(!crate::decide::day_active(&d, morning, 0));
+        assert!(!crate::decide::day_active(&d, later));
         // The same for a later part of an approved plan, answered without asking.
-        let r = request_at(&m, "open", MIDNIGHT + 30 * H, Vec::new());
-        st.set_now(MIDNIGHT + 30 * H);
+        let r = request_at(&m, "open", MIDNIGHT + 38 * H, Vec::new());
+        st.set_now(MIDNIGHT + 38 * H);
         let plan = st
             .answered(
                 r,
@@ -1924,14 +1927,14 @@ mod tests {
             )
             .unwrap();
         assert!(!plan.first_of_day);
-        // A tap after 02:00 begins the day.
-        let r = request_at(&m, "open", morning, Vec::new());
-        st.set_now(morning);
+        // A tap after the day ended begins the next one.
+        let r = request_at(&m, "open", later, Vec::new());
+        st.set_now(later);
         let tap = st
             .answered(r, "once".into(), true, false, Some("desk".into()), false, 0)
             .unwrap();
         assert!(tap.first_of_day);
-        assert_eq!(day_of(&st, &m.id()).unwrap().first_approval, morning);
+        assert_eq!(day_of(&st, &m.id()).unwrap().first_approval, later);
     }
 
     fn trust(st: &Store, id: &str) {
@@ -2015,7 +2018,7 @@ mod tests {
             .unwrap();
         // A walk: leaving Home locks the Mac and the laptop, not the PC.
         st.set_now(t(10, 0));
-        let left = st.grants_left(vec!["home".into()], 0).unwrap();
+        let left = st.grants_left(vec!["home".into()]).unwrap();
         assert_eq!(keys_of(left.clone()), {
             let mut k = vec![mac.id(), laptop.id()];
             k.sort();
@@ -2026,7 +2029,7 @@ mod tests {
             st.apply_local(LocalEvent::GrantLocked { grant: g })
                 .unwrap();
         }
-        assert!(st.grants_left(vec!["home".into()], 0).unwrap().is_empty());
+        assert!(st.grants_left(vec!["home".into()]).unwrap().is_empty());
         // Opened again at Home: the next exit locks it again.
         let r = request_at(&mac, "open", t(11, 0), Vec::new());
         st.set_now(t(11, 0));
@@ -2041,7 +2044,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(
-            keys_of(st.grants_left(vec!["home".into()], 0).unwrap()),
+            keys_of(st.grants_left(vec!["home".into()]).unwrap()),
             vec![mac.id()]
         );
         // Opened again elsewhere: Home no longer locks it.
@@ -2049,7 +2052,7 @@ mod tests {
         st.set_now(t(12, 0));
         st.answered(r, "one_tap".into(), true, false, None, false, 0)
             .unwrap();
-        assert!(st.grants_left(vec!["home".into()], 0).unwrap().is_empty());
+        assert!(st.grants_left(vec!["home".into()]).unwrap().is_empty());
     }
 
     /// An allow decided at the place and posted after the phone left it: the day does not
@@ -2073,7 +2076,7 @@ mod tests {
         .unwrap();
         assert_eq!(day_of(&st, &m.id()).unwrap().place_id, None);
         assert_eq!(
-            keys_of(st.grants_left(vec!["home".into()], 0).unwrap()),
+            keys_of(st.grants_left(vec!["home".into()]).unwrap()),
             vec![m.id()]
         );
     }
@@ -2097,7 +2100,7 @@ mod tests {
         )
         .unwrap();
         st.apply(Event::RemovePlace { id: "home".into() }).unwrap();
-        assert!(st.grants_left(vec!["home".into()], 0).unwrap().is_empty());
+        assert!(st.grants_left(vec!["home".into()]).unwrap().is_empty());
     }
 
     #[test]
@@ -2811,7 +2814,6 @@ mod tests {
         // Within its window the plan still answers nothing by itself.
         let mut c = crate::decide::DecideContext {
             now: t0 + 2 * MIN,
-            utc_offset_secs: 0,
             phone_unlocked: true,
             near: true,
             on_wifi: true,
@@ -3569,7 +3571,6 @@ mod tests {
         let l = st.local().unwrap();
         DecideContext {
             now: st.clock_now().unwrap().now,
-            utc_offset_secs: 0,
             phone_unlocked: true,
             near: true,
             on_wifi: true,

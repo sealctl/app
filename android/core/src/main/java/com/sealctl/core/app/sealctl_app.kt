@@ -881,7 +881,7 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_sealctl_app_fn_method_store_erase(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
-    external fun uniffi_sealctl_app_fn_method_store_grants_left(`ptr`: Long,`left`: RustBuffer.ByValue,`utcOffsetSecs`: Int,uniffi_out_err: UniffiRustCallStatus, 
+    external fun uniffi_sealctl_app_fn_method_store_grants_left(`ptr`: Long,`left`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_sealctl_app_fn_method_store_local(`ptr`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -945,7 +945,7 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_sealctl_app_fn_func_add_days(`date`: RustBuffer.ByValue,`days`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    external fun uniffi_sealctl_app_fn_func_day_end(`firstApproval`: Long,`utcOffsetSecs`: Int,uniffi_out_err: UniffiRustCallStatus, 
+    external fun uniffi_sealctl_app_fn_func_day_end(`firstApproval`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Long
     external fun uniffi_sealctl_app_fn_func_local_date(`time`: Long,`utcOffsetSecs`: Int,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -965,7 +965,7 @@ internal object UniffiLib {
     ): RustBuffer.ByValue
     external fun uniffi_sealctl_app_fn_func_running_phone_action(`delayed`: RustBuffer.ByValue,`what`: RustBuffer.ByValue,`now`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    external fun uniffi_sealctl_app_fn_func_grants_to_lock(`local`: RustBuffer.ByValue,`places`: RustBuffer.ByValue,`left`: RustBuffer.ByValue,`now`: Long,`utcOffsetSecs`: Int,uniffi_out_err: UniffiRustCallStatus, 
+    external fun uniffi_sealctl_app_fn_func_grants_to_lock(`local`: RustBuffer.ByValue,`places`: RustBuffer.ByValue,`left`: RustBuffer.ByValue,`now`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     external fun uniffi_sealctl_app_fn_func_places_left_by_fix(`places`: RustBuffer.ByValue,`fix`: RustBuffer.ByValue,`now`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -1155,7 +1155,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_sealctl_app_checksum_func_add_days() and 0xFFFF) != 23047) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_sealctl_app_checksum_func_day_end() and 0xFFFF) != 55379) {
+    if ((lib.uniffi_sealctl_app_checksum_func_day_end() and 0xFFFF) != 35320) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_sealctl_app_checksum_func_local_date() and 0xFFFF) != 35650) {
@@ -1185,7 +1185,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_sealctl_app_checksum_func_running_phone_action() and 0xFFFF) != 4141) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_sealctl_app_checksum_func_grants_to_lock() and 0xFFFF) != 8719) {
+    if ((lib.uniffi_sealctl_app_checksum_func_grants_to_lock() and 0xFFFF) != 62531) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_sealctl_app_checksum_func_places_left_by_fix() and 0xFFFF) != 3562) {
@@ -1248,7 +1248,7 @@ private fun uniffiCheckApiChecksums(lib: IntegrityCheckingUniffiLib) {
     if ((lib.uniffi_sealctl_app_checksum_method_store_erase() and 0xFFFF) != 22683) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if ((lib.uniffi_sealctl_app_checksum_method_store_grants_left() and 0xFFFF) != 61670) {
+    if ((lib.uniffi_sealctl_app_checksum_method_store_grants_left() and 0xFFFF) != 63687) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if ((lib.uniffi_sealctl_app_checksum_method_store_local() and 0xFFFF) != 60227) {
@@ -1876,7 +1876,7 @@ public interface StoreInterface {
      * began, not locked yet and not ended. Places no longer trusted lock nothing. Send each a
      * lock, then [`LocalEvent::GrantLocked`].
      */
-    fun `grantsLeft`(`left`: List<kotlin.String>, `utcOffsetSecs`: kotlin.Int): List<GrantRecord>
+    fun `grantsLeft`(`left`: List<kotlin.String>): List<GrantRecord>
     
     /**
      * The local records.
@@ -2307,15 +2307,14 @@ open class Store: Disposable, AutoCloseable, StoreInterface
      * began, not locked yet and not ended. Places no longer trusted lock nothing. Send each a
      * lock, then [`LocalEvent::GrantLocked`].
      */
-    @Throws(AppException::class)override fun `grantsLeft`(`left`: List<kotlin.String>, `utcOffsetSecs`: kotlin.Int): List<GrantRecord> {
+    @Throws(AppException::class)override fun `grantsLeft`(`left`: List<kotlin.String>): List<GrantRecord> {
             return FfiConverterSequenceTypeGrantRecord.lift(
     callWithHandle {
     uniffiRustCallWithError(AppException) { _status ->
     UniffiLib.uniffi_sealctl_app_fn_method_store_grants_left(
         it,
         
-        FfiConverterSequenceString.lower(`left`),
-        FfiConverterInt.lower(`utcOffsetSecs`),_status)
+        FfiConverterSequenceString.lower(`left`),_status)
 }
     }
     )
@@ -2899,8 +2898,7 @@ public object FfiConverterTypeDailyCount: FfiConverterRustBuffer<DailyCount> {
 
 
 /**
- * A machine's day (SPEC.md 9.3): ends at the next 02:00 local or 24 h after the first
- * approval, whichever is first.
+ * A machine's day (SPEC.md 9.3): ends exactly 24 hours after its first approval.
  */
 data class DayRecord (
     /**
@@ -2920,7 +2918,8 @@ data class DayRecord (
     var `placeId`: kotlin.String?
     , 
     /**
-     * End of the day, Unix ms.
+     * End of the day, Unix ms, as recorded. An earlier version recorded 02:00, so the rules
+     * count from `first_approval` instead ([`crate::decide::day_active`]).
      */
     var `ends`: kotlin.ULong
     
@@ -2971,11 +2970,6 @@ data class DecideContext (
      * Unix ms.
      */
     var `now`: kotlin.ULong
-    , 
-    /**
-     * The phone's UTC offset now.
-     */
-    var `utcOffsetSecs`: kotlin.Int
     , 
     /**
      * The root can be read (device unlocked).
@@ -3053,7 +3047,6 @@ public object FfiConverterTypeDecideContext: FfiConverterRustBuffer<DecideContex
     override fun read(buf: ByteBuffer): DecideContext {
         return DecideContext(
             FfiConverterULong.read(buf),
-            FfiConverterInt.read(buf),
             FfiConverterBoolean.read(buf),
             FfiConverterBoolean.read(buf),
             FfiConverterBoolean.read(buf),
@@ -3071,7 +3064,6 @@ public object FfiConverterTypeDecideContext: FfiConverterRustBuffer<DecideContex
 
     override fun allocationSize(value: DecideContext) = (
             FfiConverterULong.allocationSize(value.`now`) +
-            FfiConverterInt.allocationSize(value.`utcOffsetSecs`) +
             FfiConverterBoolean.allocationSize(value.`phoneUnlocked`) +
             FfiConverterBoolean.allocationSize(value.`near`) +
             FfiConverterBoolean.allocationSize(value.`onWifi`) +
@@ -3088,7 +3080,6 @@ public object FfiConverterTypeDecideContext: FfiConverterRustBuffer<DecideContex
 
     override fun write(value: DecideContext, buf: ByteBuffer) {
             FfiConverterULong.write(value.`now`, buf)
-            FfiConverterInt.write(value.`utcOffsetSecs`, buf)
             FfiConverterBoolean.write(value.`phoneUnlocked`, buf)
             FfiConverterBoolean.write(value.`near`, buf)
             FfiConverterBoolean.write(value.`onWifi`, buf)
@@ -3321,8 +3312,9 @@ data class GrantRecord (
     var `at`: kotlin.ULong
     , 
     /**
-     * The allowance ends by then at the latest: the end of the day it was allowed in, the
-     * machine's hard stop.
+     * The allowance ends by then at the latest, 24 hours after `at`: the machine's hard stop is
+     * 24 hours after its first session, never later. The rules count from `at`, as an earlier
+     * version recorded 02:00.
      */
     var `ends`: kotlin.ULong
     , 
@@ -8689,18 +8681,15 @@ object CoreExceptionExternalErrorHandler : UniffiRustCallStatusErrorHandler<Core
     
 
         /**
-         * The end of a machine's day that began at `first_approval`: the next 02:00 local time or
-         * 24 hours later, whichever is first. The next 02:00 is never more than 24 hours away, so the
-         * 24 hours decide only when the clock's 02:00 does not come (a day begun at exactly 02:00 ends
-         * at the next one, 24 hours later).
-         */ fun `dayEnd`(`firstApproval`: kotlin.ULong, `utcOffsetSecs`: kotlin.Int): kotlin.ULong {
+         * The end of a machine's day that began at `first_approval`: exactly 24 hours later, whatever
+         * the clock on the wall, the time zone or daylight saving time do meanwhile.
+         */ fun `dayEnd`(`firstApproval`: kotlin.ULong): kotlin.ULong {
             return FfiConverterULong.lift(
     uniffiRustCall() { _status ->
     UniffiLib.uniffi_sealctl_app_fn_func_day_end(
     
         
-        FfiConverterULong.lower(`firstApproval`),
-        FfiConverterInt.lower(`utcOffsetSecs`),_status)
+        FfiConverterULong.lower(`firstApproval`),_status)
 }
     )
     }
@@ -8861,7 +8850,7 @@ object CoreExceptionExternalErrorHandler : UniffiRustCallStatusErrorHandler<Core
          * [`grants_left`] on the phone's local records: the allowances to lock now that the phone is
          * not inside the places `left`. [`crate::store::Store::grants_left`] reads the same from the
          * database.
-         */ fun `grantsToLock`(`local`: LocalState, `places`: List<TrustedPlace>, `left`: List<kotlin.String>, `now`: kotlin.ULong, `utcOffsetSecs`: kotlin.Int): List<GrantRecord> {
+         */ fun `grantsToLock`(`local`: LocalState, `places`: List<TrustedPlace>, `left`: List<kotlin.String>, `now`: kotlin.ULong): List<GrantRecord> {
             return FfiConverterSequenceTypeGrantRecord.lift(
     uniffiRustCall() { _status ->
     UniffiLib.uniffi_sealctl_app_fn_func_grants_to_lock(
@@ -8870,8 +8859,7 @@ object CoreExceptionExternalErrorHandler : UniffiRustCallStatusErrorHandler<Core
         FfiConverterTypeLocalState.lower(`local`),
         FfiConverterSequenceTypeTrustedPlace.lower(`places`),
         FfiConverterSequenceString.lower(`left`),
-        FfiConverterULong.lower(`now`),
-        FfiConverterInt.lower(`utcOffsetSecs`),_status)
+        FfiConverterULong.lower(`now`),_status)
 }
     )
     }

@@ -735,7 +735,7 @@ public protocol StoreProtocol: AnyObject, Sendable {
      * began, not locked yet and not ended. Places no longer trusted lock nothing. Send each a
      * lock, then [`LocalEvent::GrantLocked`].
      */
-    func grantsLeft(left: [String], utcOffsetSecs: Int32) throws  -> [GrantRecord]
+    func grantsLeft(left: [String]) throws  -> [GrantRecord]
     
     /**
      * The local records.
@@ -1072,13 +1072,12 @@ open func erase()throws   {try rustCallWithError(FfiConverterTypeAppError_lift) 
      * began, not locked yet and not ended. Places no longer trusted lock nothing. Send each a
      * lock, then [`LocalEvent::GrantLocked`].
      */
-open func grantsLeft(left: [String], utcOffsetSecs: Int32)throws  -> [GrantRecord]  {
+open func grantsLeft(left: [String])throws  -> [GrantRecord]  {
     return try  FfiConverterSequenceTypeGrantRecord.lift(try rustCallWithError(FfiConverterTypeAppError_lift) {
         uniffiCallStatus in
     uniffi_sealctl_app_fn_method_store_grants_left(
             self.uniffiCloneHandle(),
-        FfiConverterSequenceString.lower(left),
-        FfiConverterInt32.lower(utcOffsetSecs),uniffiCallStatus
+        FfiConverterSequenceString.lower(left),uniffiCallStatus
     )
 })
 }
@@ -1702,8 +1701,7 @@ public func FfiConverterTypeDailyCount_lower(_ value: DailyCount) -> RustBuffer 
 
 
 /**
- * A machine's day (SPEC.md 9.3): ends at the next 02:00 local or 24 h after the first
- * approval, whichever is first.
+ * A machine's day (SPEC.md 9.3): ends exactly 24 hours after its first approval.
  */
 public struct DayRecord: Equatable, Hashable {
     /**
@@ -1720,7 +1718,8 @@ public struct DayRecord: Equatable, Hashable {
      */
     public var placeId: String?
     /**
-     * End of the day, Unix ms.
+     * End of the day, Unix ms, as recorded. An earlier version recorded 02:00, so the rules
+     * count from `first_approval` instead ([`crate::decide::day_active`]).
      */
     public var ends: UInt64
 
@@ -1738,7 +1737,8 @@ public struct DayRecord: Equatable, Hashable {
          * Leaving a place locks by [`GrantRecord`], not by this.
          */placeId: String?, 
         /**
-         * End of the day, Unix ms.
+         * End of the day, Unix ms, as recorded. An earlier version recorded 02:00, so the rules
+         * count from `first_approval` instead ([`crate::decide::day_active`]).
          */ends: UInt64) {
         self.machine = machine
         self.firstApproval = firstApproval
@@ -1802,10 +1802,6 @@ public struct DecideContext: Equatable, Hashable {
      */
     public var now: UInt64
     /**
-     * The phone's UTC offset now.
-     */
-    public var utcOffsetSecs: Int32
-    /**
      * The root can be read (device unlocked).
      */
     public var phoneUnlocked: Bool
@@ -1861,9 +1857,6 @@ public struct DecideContext: Equatable, Hashable {
          * Unix ms.
          */now: UInt64, 
         /**
-         * The phone's UTC offset now.
-         */utcOffsetSecs: Int32, 
-        /**
          * The root can be read (device unlocked).
          */phoneUnlocked: Bool, 
         /**
@@ -1900,7 +1893,6 @@ public struct DecideContext: Equatable, Hashable {
          * An approved plan of this machine.
          */plan: PlanApprovalRecord?) {
         self.now = now
-        self.utcOffsetSecs = utcOffsetSecs
         self.phoneUnlocked = phoneUnlocked
         self.near = near
         self.onWifi = onWifi
@@ -1932,7 +1924,6 @@ public struct FfiConverterTypeDecideContext: FfiConverterRustBuffer {
         return
             try DecideContext(
                 now: FfiConverterUInt64.read(from: &buf), 
-                utcOffsetSecs: FfiConverterInt32.read(from: &buf), 
                 phoneUnlocked: FfiConverterBool.read(from: &buf), 
                 near: FfiConverterBool.read(from: &buf), 
                 onWifi: FfiConverterBool.read(from: &buf), 
@@ -1950,7 +1941,6 @@ public struct FfiConverterTypeDecideContext: FfiConverterRustBuffer {
 
     public static func write(_ value: DecideContext, into buf: inout [UInt8]) {
         FfiConverterUInt64.write(value.now, into: &buf)
-        FfiConverterInt32.write(value.utcOffsetSecs, into: &buf)
         FfiConverterBool.write(value.phoneUnlocked, into: &buf)
         FfiConverterBool.write(value.near, into: &buf)
         FfiConverterBool.write(value.onWifi, into: &buf)
@@ -2264,8 +2254,9 @@ public struct GrantRecord: Equatable, Hashable {
      */
     public var at: UInt64
     /**
-     * The allowance ends by then at the latest: the end of the day it was allowed in, the
-     * machine's hard stop.
+     * The allowance ends by then at the latest, 24 hours after `at`: the machine's hard stop is
+     * 24 hours after its first session, never later. The rules count from `at`, as an earlier
+     * version recorded 02:00.
      */
     public var ends: UInt64
     /**
@@ -2287,8 +2278,9 @@ public struct GrantRecord: Equatable, Hashable {
          * When it was allowed, Unix ms.
          */at: UInt64, 
         /**
-         * The allowance ends by then at the latest: the end of the day it was allowed in, the
-         * machine's hard stop.
+         * The allowance ends by then at the latest, 24 hours after `at`: the machine's hard stop is
+         * 24 hours after its first session, never later. The rules count from `at`, as an earlier
+         * version recorded 02:00.
          */ends: UInt64, 
         /**
          * A lock for this allowance was sent; leaving again sends none.
@@ -8255,17 +8247,14 @@ public func addDays(date: String, days: Int64) -> String  {
 })
 }
 /**
- * The end of a machine's day that began at `first_approval`: the next 02:00 local time or
- * 24 hours later, whichever is first. The next 02:00 is never more than 24 hours away, so the
- * 24 hours decide only when the clock's 02:00 does not come (a day begun at exactly 02:00 ends
- * at the next one, 24 hours later).
+ * The end of a machine's day that began at `first_approval`: exactly 24 hours later, whatever
+ * the clock on the wall, the time zone or daylight saving time do meanwhile.
  */
-public func dayEnd(firstApproval: UInt64, utcOffsetSecs: Int32) -> UInt64  {
+public func dayEnd(firstApproval: UInt64) -> UInt64  {
     return try!  FfiConverterUInt64.lift(try! rustCall() {
         uniffiCallStatus in
     uniffi_sealctl_app_fn_func_day_end(
-        FfiConverterUInt64.lower(firstApproval),
-        FfiConverterInt32.lower(utcOffsetSecs),uniffiCallStatus
+        FfiConverterUInt64.lower(firstApproval),uniffiCallStatus
     )
 })
 }
@@ -8398,15 +8387,14 @@ public func runningPhoneAction(delayed: [DelayedAction], what: String, now: UInt
  * not inside the places `left`. [`crate::store::Store::grants_left`] reads the same from the
  * database.
  */
-public func grantsToLock(local: LocalState, places: [TrustedPlace], left: [String], now: UInt64, utcOffsetSecs: Int32) -> [GrantRecord]  {
+public func grantsToLock(local: LocalState, places: [TrustedPlace], left: [String], now: UInt64) -> [GrantRecord]  {
     return try!  FfiConverterSequenceTypeGrantRecord.lift(try! rustCall() {
         uniffiCallStatus in
     uniffi_sealctl_app_fn_func_grants_to_lock(
         FfiConverterTypeLocalState_lower(local),
         FfiConverterSequenceTypeTrustedPlace.lower(places),
         FfiConverterSequenceString.lower(left),
-        FfiConverterUInt64.lower(now),
-        FfiConverterInt32.lower(utcOffsetSecs),uniffiCallStatus
+        FfiConverterUInt64.lower(now),uniffiCallStatus
     )
 })
 }
@@ -8598,7 +8586,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_sealctl_app_checksum_func_add_days() != 23047) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_sealctl_app_checksum_func_day_end() != 55379) {
+    if (uniffi_sealctl_app_checksum_func_day_end() != 35320) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_sealctl_app_checksum_func_local_date() != 35650) {
@@ -8628,7 +8616,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_sealctl_app_checksum_func_running_phone_action() != 4141) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_sealctl_app_checksum_func_grants_to_lock() != 8719) {
+    if (uniffi_sealctl_app_checksum_func_grants_to_lock() != 62531) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_sealctl_app_checksum_func_places_left_by_fix() != 3562) {
@@ -8691,7 +8679,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_sealctl_app_checksum_method_store_erase() != 22683) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_sealctl_app_checksum_method_store_grants_left() != 61670) {
+    if (uniffi_sealctl_app_checksum_method_store_grants_left() != 63687) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_sealctl_app_checksum_method_store_local() != 60227) {

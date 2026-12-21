@@ -69,8 +69,6 @@ pub enum Biometrics {
 pub struct DecideContext {
     /// Unix ms.
     pub now: u64,
-    /// The phone's UTC offset now.
-    pub utc_offset_secs: i32,
     /// The root can be read (device unlocked).
     pub phone_unlocked: bool,
     /// The relay's `near` flag.
@@ -323,19 +321,11 @@ fn uses_answered(
 /// small corrections of the clock, not a clock set back.
 pub const DAY_CLOCK_BACK_MS: u64 = 5 * 60 * 1000;
 
-/// The day record is current: not ended. It ends at the first of: its recorded end (02:00 by
-/// the UTC offset at the first approval, or 24 hours), and 02:00 by the offset the phone has
-/// now, so a change of daylight saving time or of time zone never makes the day run past
-/// 02:00 on the phone's clock. A clock that reads earlier than the first approval (set back)
-/// ends it too.
-pub fn day_active(day: &DayRecord, now: u64, utc_offset_secs: i32) -> bool {
-    let by_offset_now = day_end(day.first_approval, utc_offset_secs);
-    let ends = if day.ends > 0 {
-        day.ends.min(by_offset_now)
-    } else {
-        by_offset_now
-    };
-    now < ends && now.saturating_add(DAY_CLOCK_BACK_MS) >= day.first_approval
+/// The day record is current: not ended. It ends 24 hours after its first approval, counted from
+/// `first_approval`, so a record an earlier version made (its `ends` at 02:00) follows the same
+/// rule. A clock that reads earlier than the first approval (set back) ends it too.
+pub fn day_active(day: &DayRecord, now: u64) -> bool {
+    now < day_end(day.first_approval) && now.saturating_add(DAY_CLOCK_BACK_MS) >= day.first_approval
 }
 
 /// Decides one opened request.
@@ -416,9 +406,7 @@ pub fn decide_facts(f: &RequestFacts, ctx: &DecideContext) -> Verdict {
                 let answered = uses_answered(&f.uses, &ctx.answers, ctx.now);
                 v.agent_first_use = !answered;
                 let day_here = ctx.day.as_ref().is_some_and(|d| {
-                    day_active(d, ctx.now, ctx.utc_offset_secs)
-                        && d.place_id.is_some()
-                        && d.place_id.as_ref() == here
+                    day_active(d, ctx.now) && d.place_id.is_some() && d.place_id.as_ref() == here
                 });
                 let auto = day_here && near && ctx.phone_unlocked && answered;
                 v.answers_by_itself_here = here.is_some() && answered;
@@ -525,7 +513,6 @@ mod tests {
     fn ctx() -> DecideContext {
         DecideContext {
             now: NOW,
-            utc_offset_secs: 0,
             phone_unlocked: true,
             near: true,
             on_wifi: true,
@@ -632,7 +619,7 @@ mod tests {
         let breakers: Vec<Breaker> = vec![
             Box::new(|c| c.day = None),
             Box::new(|c| c.day.as_mut().unwrap().place_id = Some("home".into())),
-            Box::new(|c| c.day.as_mut().unwrap().first_approval = NOW - 15 * 3_600_000),
+            Box::new(|c| c.day.as_mut().unwrap().first_approval = NOW - 24 * 3_600_000),
             Box::new(|c| c.current_place = None),
             Box::new(|c| c.near = false),
             Box::new(|c| c.on_wifi = false),
@@ -659,45 +646,50 @@ mod tests {
     const MIDNIGHT: u64 = 1_795_219_200_000;
     const H: u64 = 3_600_000;
 
-    fn day_at(first_approval: u64, utc_offset_secs: i32) -> DayRecord {
+    fn day_at(first_approval: u64) -> DayRecord {
         DayRecord {
             machine: "m".into(),
             first_approval,
             place_id: Some("desk".into()),
-            ends: day_end(first_approval, utc_offset_secs),
+            ends: day_end(first_approval),
         }
     }
 
     #[test]
-    fn day_ends_at_two_by_the_clock_on_the_wall_after_daylight_saving_starts() {
-        // A zone that moves its clocks from 00:00 (UTC-4) to 01:00 (UTC-3), as Santiago does.
-        // First approval at 20:00 UTC-4; the wall shows 02:00 at 05:00 UTC.
-        let day = day_at(MIDNIGHT, -4 * 3600);
-        assert!(day_active(&day, MIDNIGHT + 5 * H - 1, -3 * 3600));
-        assert!(!day_active(&day, MIDNIGHT + 5 * H + 30 * 60_000, -3 * 3600));
-        // Without the change, the day runs to 02:00 UTC-4 as before.
-        assert!(day_active(&day, MIDNIGHT + 6 * H - 1, -4 * 3600));
-        assert!(!day_active(&day, MIDNIGHT + 6 * H, -4 * 3600));
+    fn a_day_lasts_24_hours_through_the_night() {
+        let first = MIDNIGHT + 9 * H + 15 * 60_000;
+        let day = day_at(first);
+        assert!(day_active(&day, first));
+        // Past 02:00, the next morning, until 09:15.
+        assert!(day_active(&day, MIDNIGHT + 26 * H));
+        assert!(day_active(&day, first + 24 * H - 1));
+        assert!(!day_active(&day, first + 24 * H));
+        // A day an earlier version recorded to end at 02:00 follows the same rule.
+        let old = DayRecord {
+            ends: MIDNIGHT + 26 * H,
+            ..day
+        };
+        assert!(day_active(&old, first + 24 * H - 1));
+        assert!(!day_active(&old, first + 24 * H));
     }
 
     #[test]
-    fn day_ends_at_two_where_the_phone_is_now() {
-        // First approval at 19:30 in UTC-5; the phone is now in UTC+1, where it is 03:30.
-        let day = day_at(MIDNIGHT + 30 * 60_000, -5 * 3600);
-        assert!(!day_active(&day, MIDNIGHT + 2 * H + 30 * 60_000, 3600));
-        // Going west, the day still ends by the old zone's 02:00 (or 24 hours): first approval
-        // at 10:00 UTC+1 ends at 02:00 UTC+1, 01:00 UTC, though it is only 20:00 in UTC-5.
-        let day = day_at(MIDNIGHT + 9 * H, 3600);
-        assert!(day_active(&day, MIDNIGHT + 25 * H - 1, -5 * 3600));
-        assert!(!day_active(&day, MIDNIGHT + 25 * H, -5 * 3600));
+    fn an_open_answers_by_itself_until_the_day_ends() {
+        let f = with_use(facts(RequestKind::Open, 1), "OPENAI_API_KEY");
+        let first = NOW - 24 * H;
+        let mut c = ctx();
+        c.day = Some(day_at(first + 1));
+        assert_eq!(decide_facts(&f, &c).asking, Asking::Automatic);
+        c.day = Some(day_at(first));
+        assert_eq!(decide_facts(&f, &c).asking, Asking::OneTap);
     }
 
     #[test]
     fn a_clock_set_back_does_not_stretch_the_day() {
-        let day = day_at(MIDNIGHT + 9 * H, 0);
-        assert!(day_active(&day, MIDNIGHT + 9 * H, 0));
+        let day = day_at(MIDNIGHT + 9 * H);
+        assert!(day_active(&day, MIDNIGHT + 9 * H));
         // The phone's clock now reads two hours before the day's first approval.
-        assert!(!day_active(&day, MIDNIGHT + 7 * H, 0));
+        assert!(!day_active(&day, MIDNIGHT + 7 * H));
         let f = with_use(facts(RequestKind::Open, 1), "OPENAI_API_KEY");
         let mut c = ctx();
         c.day = Some(DayRecord {

@@ -28,15 +28,19 @@ pub fn sets_allowance(kind: RequestKind, outcome: &str, allowed: bool) -> bool {
 /// Records an allowance in `grants`: it replaces the machine's earlier one, unless that one is
 /// newer (an answer the iOS extension gave, merged later). Allowances past their end are
 /// dropped.
+///
+/// An allowance ends 24 hours after it was allowed, not with the phone's day: the machine counts
+/// its hard stop from its first *session*, and the phone's day may have begun earlier, with an
+/// "Allow once". So the machine's hard stop is never past this, and leaving the place locks it for
+/// as long as it can be Open.
 pub fn record_grant(
     grants: &mut Vec<GrantRecord>,
     machine: &str,
     place_id: Option<String>,
     at: u64,
-    utc_offset_secs: i32,
     now: u64,
 ) {
-    grants.retain(|g| g.ends > now);
+    grants.retain(|g| now < day_end(g.at));
     if grants.iter().any(|g| g.machine == machine && g.at > at) {
         return;
     }
@@ -45,7 +49,7 @@ pub fn record_grant(
         machine: machine.to_owned(),
         place_id,
         at,
-        ends: day_end(at, utc_offset_secs),
+        ends: day_end(at),
         locked: false,
     });
 }
@@ -62,7 +66,6 @@ pub fn grants_left(
     places: &[TrustedPlace],
     left: &[String],
     now: u64,
-    utc_offset_secs: i32,
 ) -> Vec<GrantRecord> {
     let counts = |id: &Option<String>| {
         id.as_ref()
@@ -70,19 +73,19 @@ pub fn grants_left(
     };
     let mut out: Vec<GrantRecord> = grants
         .iter()
-        .filter(|g| !g.locked && now < g.ends && counts(&g.place_id))
+        .filter(|g| !g.locked && now < day_end(g.at) && counts(&g.place_id))
         .cloned()
         .collect();
     for d in days {
         if counts(&d.place_id)
-            && day_active(d, now, utc_offset_secs)
+            && day_active(d, now)
             && !grants.iter().any(|g| g.machine == d.machine)
         {
             out.push(GrantRecord {
                 machine: d.machine.clone(),
                 place_id: d.place_id.clone(),
                 at: d.first_approval,
-                ends: d.ends,
+                ends: day_end(d.first_approval),
                 locked: false,
             });
         }
@@ -99,16 +102,8 @@ pub fn grants_to_lock(
     places: Vec<TrustedPlace>,
     left: Vec<String>,
     now: u64,
-    utc_offset_secs: i32,
 ) -> Vec<GrantRecord> {
-    grants_left(
-        &local.grants,
-        &local.days,
-        &places,
-        &left,
-        now,
-        utc_offset_secs,
-    )
+    grants_left(&local.grants, &local.days, &places, &left, now)
 }
 
 /// Marks an allowance locked: the lock for it was sent. One allowed since (a newer `at`) stays
@@ -196,19 +191,19 @@ mod tests {
     #[test]
     fn the_latest_allowance_replaces_the_earlier_one_and_an_older_one_does_not() {
         let mut g = Vec::new();
-        record_grant(&mut g, "mac", None, T, 0, T);
-        record_grant(&mut g, "mac", Some("home".into()), T + H, 0, T + H);
+        record_grant(&mut g, "mac", None, T, T);
+        record_grant(&mut g, "mac", Some("home".into()), T + H, T + H);
         assert_eq!(g.len(), 1);
         assert_eq!(g[0].place_id.as_deref(), Some("home"));
         // The extension's answer from before, merged now, does not replace it.
-        record_grant(&mut g, "mac", None, T + 30 * MIN, 0, T + 2 * H);
+        record_grant(&mut g, "mac", None, T + 30 * MIN, T + 2 * H);
         assert_eq!(g[0].place_id.as_deref(), Some("home"));
         assert_eq!(g[0].at, T + H);
-        // It lasts until the end of its day, 02:00 at UTC+0 here.
-        assert_eq!(g[0].ends, day_end(T + H, 0));
+        // It lasts 24 hours from when it was allowed.
+        assert_eq!(g[0].ends, day_end(T + H));
         // Once that is past, the next answer drops it.
         let ends = g[0].ends;
-        record_grant(&mut g, "pc", None, ends, 0, ends);
+        record_grant(&mut g, "pc", None, ends, ends);
         assert_eq!(machines(&g), vec!["pc"]);
     }
 
@@ -223,35 +218,35 @@ mod tests {
                 machine: "mac".into(),
                 first_approval: T + 13 * MIN,
                 place_id: None,
-                ends: day_end(T + 13 * MIN, 0),
+                ends: day_end(T + 13 * MIN),
             },
             DayRecord {
                 machine: "pc".into(),
                 first_approval: T,
                 place_id: Some("home".into()),
-                ends: day_end(T, 0),
+                ends: day_end(T),
             },
         ];
         let mut g = Vec::new();
-        record_grant(&mut g, "mac", None, T + 13 * MIN, 0, T + 13 * MIN);
-        record_grant(&mut g, "pc", Some("home".into()), T, 0, T);
-        record_grant(&mut g, "laptop", None, T + 20 * MIN, 0, T + 20 * MIN);
-        record_grant(&mut g, "mac", Some("home".into()), T + H, 0, T + H);
-        record_grant(&mut g, "pc", Some("desk".into()), T + H, 0, T + H);
+        record_grant(&mut g, "mac", None, T + 13 * MIN, T + 13 * MIN);
+        record_grant(&mut g, "pc", Some("home".into()), T, T);
+        record_grant(&mut g, "laptop", None, T + 20 * MIN, T + 20 * MIN);
+        record_grant(&mut g, "mac", Some("home".into()), T + H, T + H);
+        record_grant(&mut g, "pc", Some("desk".into()), T + H, T + H);
         let now = T + 2 * H;
-        let left = grants_left(&g, &days, &places, &["home".into()], now, 0);
+        let left = grants_left(&g, &days, &places, &["home".into()], now);
         assert_eq!(machines(&left), vec!["mac"]);
         // Leaving the desk locks the PC only.
-        let left = grants_left(&g, &days, &places, &["desk".into()], now, 0);
+        let left = grants_left(&g, &days, &places, &["desk".into()], now);
         assert_eq!(machines(&left), vec!["pc"]);
         // Several machines allowed at Home are all locked.
-        record_grant(&mut g, "laptop", Some("home".into()), now, 0, now);
-        let left = grants_left(&g, &days, &places, &["home".into()], now, 0);
+        record_grant(&mut g, "laptop", Some("home".into()), now, now);
+        let left = grants_left(&g, &days, &places, &["home".into()], now);
         assert_eq!(machines(&left), vec!["laptop", "mac"]);
         // Every trusted place at once (location can no longer notice leaving): every machine
         // allowed at one.
         let all: Vec<String> = places.iter().map(|p| p.id.clone()).collect();
-        let left = grants_left(&g, &days, &places, &all, now, 0);
+        let left = grants_left(&g, &days, &places, &all, now);
         assert_eq!(machines(&left), vec!["laptop", "mac", "pc"]);
     }
 
@@ -259,45 +254,65 @@ mod tests {
     fn a_lock_sent_is_not_sent_again_and_a_newer_allowance_still_counts() {
         let places = places();
         let mut g = Vec::new();
-        record_grant(&mut g, "mac", Some("home".into()), T, 0, T);
-        let left = grants_left(&g, &[], &places, &["home".into()], T + H, 0);
+        record_grant(&mut g, "mac", Some("home".into()), T, T);
+        let left = grants_left(&g, &[], &places, &["home".into()], T + H);
         assert_eq!(left.len(), 1);
         grant_locked(&mut g, left[0].clone());
-        assert!(grants_left(&g, &[], &places, &["home".into()], T + H, 0).is_empty());
+        assert!(grants_left(&g, &[], &places, &["home".into()], T + H).is_empty());
         // Opened at Home again later: leaving locks it again.
-        record_grant(&mut g, "mac", Some("home".into()), T + 2 * H, 0, T + 2 * H);
-        let again = grants_left(&g, &[], &places, &["home".into()], T + 3 * H, 0);
+        record_grant(&mut g, "mac", Some("home".into()), T + 2 * H, T + 2 * H);
+        let again = grants_left(&g, &[], &places, &["home".into()], T + 3 * H);
         assert_eq!(again.len(), 1);
         // A lock for the older one, sent while the newer was allowed, leaves the newer as it is.
         grant_locked(&mut g, left[0].clone());
         assert_eq!(
-            grants_left(&g, &[], &places, &["home".into()], T + 3 * H, 0).len(),
+            grants_left(&g, &[], &places, &["home".into()], T + 3 * H).len(),
             1
         );
     }
 
     #[test]
-    fn an_allowance_past_its_day_is_not_locked() {
+    fn an_allowance_past_its_24_hours_is_not_locked() {
         let places = places();
         let mut g = Vec::new();
-        record_grant(&mut g, "mac", Some("home".into()), T, 0, T);
+        record_grant(&mut g, "mac", Some("home".into()), T, T);
         let ends = g[0].ends;
         assert_eq!(
-            grants_left(&g, &[], &places, &["home".into()], ends - 1, 0).len(),
+            grants_left(&g, &[], &places, &["home".into()], ends - 1).len(),
             1
         );
-        assert!(grants_left(&g, &[], &places, &["home".into()], ends, 0).is_empty());
+        assert!(grants_left(&g, &[], &places, &["home".into()], ends).is_empty());
+    }
+
+    /// "Allow once" at 07:00 begins the phone's day; the machine's first session, and so its
+    /// hard stop, is from 15:00. Leaving the next morning after 07:00 still locks it.
+    #[test]
+    fn an_allowance_outlives_a_day_begun_by_an_allow_once() {
+        let places = places();
+        let days = vec![DayRecord {
+            machine: "mac".into(),
+            first_approval: T,
+            place_id: Some("home".into()),
+            ends: day_end(T),
+        }];
+        let mut g = Vec::new();
+        record_grant(&mut g, "mac", Some("home".into()), T + 8 * H, T + 8 * H);
+        let left = |now| grants_left(&g, &days, &places, &["home".into()], now).len();
+        assert!(!day_active(&days[0], T + 25 * H));
+        assert_eq!(left(T + 25 * H), 1);
+        assert_eq!(left(T + 32 * H - 1), 1);
+        assert_eq!(left(T + 32 * H), 0);
     }
 
     #[test]
     fn a_removed_place_locks_nothing_its_machines_stay_open_until_their_allowance_ends() {
         let mut places = places();
         let mut g = Vec::new();
-        record_grant(&mut g, "mac", Some("home".into()), T, 0, T);
+        record_grant(&mut g, "mac", Some("home".into()), T, T);
         places[0].deleted = true;
-        assert!(grants_left(&g, &[], &places, &["home".into()], T + H, 0).is_empty());
+        assert!(grants_left(&g, &[], &places, &["home".into()], T + H).is_empty());
         // Neither does a place this phone never had.
-        assert!(grants_left(&g, &[], &[], &["home".into()], T + H, 0).is_empty());
+        assert!(grants_left(&g, &[], &[], &["home".into()], T + H).is_empty());
         // A fix far away from it says nothing about it either.
         let away = places_left_by_fix(places.clone(), fix(50.0, 30.0, 10.0, T), T);
         assert!(!away.contains(&"home".to_string()));
@@ -311,20 +326,20 @@ mod tests {
             machine: "mac".into(),
             first_approval: T,
             place_id: Some("home".into()),
-            ends: day_end(T, 0),
+            ends: day_end(T),
         }];
         let mut g = Vec::new();
-        let left = grants_left(&g, &days, &places, &["home".into()], T + H, 0);
+        let left = grants_left(&g, &days, &places, &["home".into()], T + H);
         assert_eq!(machines(&left), vec!["mac"]);
         grant_locked(&mut g, left[0].clone());
-        assert!(grants_left(&g, &days, &places, &["home".into()], T + H, 0).is_empty());
+        assert!(grants_left(&g, &days, &places, &["home".into()], T + H).is_empty());
         // A day that ended locks nothing.
         let g = Vec::new();
-        assert!(grants_left(&g, &days, &places, &["home".into()], day_end(T, 0), 0).is_empty());
+        assert!(grants_left(&g, &days, &places, &["home".into()], day_end(T)).is_empty());
         // Once the machine has an allowance elsewhere, its day at Home no longer counts.
         let mut g = Vec::new();
-        record_grant(&mut g, "mac", None, T + H, 0, T + H);
-        assert!(grants_left(&g, &days, &places, &["home".into()], T + 2 * H, 0).is_empty());
+        record_grant(&mut g, "mac", None, T + H, T + H);
+        assert!(grants_left(&g, &days, &places, &["home".into()], T + 2 * H).is_empty());
     }
 
     #[test]
